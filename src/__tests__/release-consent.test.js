@@ -13,7 +13,7 @@ jest.mock('firebase/database', () => ({ ref: jest.fn(), get: jest.fn(), onValue:
 jest.mock('../services/arasaacService', () => ({ searchPictograms: jest.fn() }));
 jest.mock('../utils/syncStatus', () => ({ updateLastActivity: jest.fn() }));
 jest.mock('../services/speechService', () => ({ speak: jest.fn(), buildSpeechOptions: () => ({}) }));
-jest.mock('../services/suggestionEngine', () => ({ suggestNext: () => [], importLegacyLearning: jest.fn() }));
+jest.mock('../services/suggestionEngine', () => ({ suggestNext: () => [], importLegacyLearning: jest.fn(), learningRevision: jest.fn(() => 0) }));
 const { AuthProvider } = require('../contexts/AuthContext');
 const { SettingsProvider, useSettings, SettingsContext, defaultSettings, mergeRemoteSettings, toCloudSettings } = require('../contexts/SettingsContext');
 const Builder = require('../screens/EasySentenceBuilderScreen').default;
@@ -84,4 +84,56 @@ test('a delayed corrupt initial settings read cannot recreate its backup during 
   const deleting = beginAccountDeletion();
   await act(async () => { release('{synthetic-corrupt'); await deleting; });
   expect(await AsyncStorage.getItem('@aac_settings__corrupt')).toBeNull();
+});
+
+describe('local legacy learning migration', () => {
+  const legacy = { phraseFrequencies: { 'fixture phrase': 8 } };
+  const engine = require('../services/suggestionEngine');
+  let observed;
+  function Probe() { observed = useSettings(); return null; }
+  async function open(stored) {
+    await AsyncStorage.clear();
+    if (stored !== null) await AsyncStorage.setItem('@aac_settings', stored);
+    await AsyncStorage.setItem('@aac_ai_profile', JSON.stringify(legacy));
+    await act(async () => { root = Renderer.create(<AuthProvider><SettingsProvider><Probe /></SettingsProvider></AuthProvider>); });
+  }
+  test.each([null, '{invalid', '{"personalLearning":"yes"}', '{"aiPersonalisationEnabled":true}'])(
+    'retains inactive counts until an explicit choice (%s)', async stored => {
+      await open(stored);
+      expect(observed.settings.personalLearning).toBe(false);
+      expect(observed.settings.legacyLearningPending).toBe(true);
+      expect(engine.importLegacyLearning).not.toHaveBeenCalled();
+      await act(async () => observed.updateSettings({ personalLearning: true }));
+      expect(engine.importLegacyLearning).toHaveBeenCalledTimes(1);
+      expect(engine.importLegacyLearning.mock.calls[0][0]).toEqual(legacy);
+      const saved = JSON.parse(await AsyncStorage.getItem('@aac_settings'));
+      expect(saved.legacyLearningPending).toBe(false);
+      await act(async () => observed.updateSettings({ personalLearning: false }));
+      await act(async () => observed.updateSettings({ personalLearning: true }));
+      expect(engine.importLegacyLearning).toHaveBeenCalledTimes(1);
+    });
+  test.each([false, true])('preserves explicit choice %s', async personalLearning => {
+    await open(JSON.stringify({ personalLearning }));
+    expect(observed.settings.personalLearning).toBe(personalLearning);
+    expect(observed.settings.legacyLearningPending).not.toBe(true);
+    expect(engine.importLegacyLearning).not.toHaveBeenCalled();
+  });
+  test('does not restore deleted data from a cached profile', async () => {
+    await open(null);
+    await AsyncStorage.removeItem('@aac_ai_profile');
+    await act(async () => observed.updateSettings({ personalLearning: true }));
+    expect(engine.importLegacyLearning).not.toHaveBeenCalled();
+  });
+  test('a newer empty personal store prevents restoring older words', async () => {
+    await open(null);
+    await AsyncStorage.setItem('@voice_prediction_personal_v1:default', '{}');
+    await act(async () => observed.updateSettings({ personalLearning: true }));
+    expect(engine.importLegacyLearning).not.toHaveBeenCalled();
+  });
+  test('forgetting while saving consent cancels import', async () => {
+    await open(null);
+    engine.learningRevision.mockReturnValueOnce(0).mockReturnValueOnce(1);
+    await act(async () => observed.updateSettings({ personalLearning: true }));
+    expect(engine.importLegacyLearning).not.toHaveBeenCalled();
+  });
 });

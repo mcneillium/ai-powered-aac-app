@@ -11,7 +11,8 @@ import { DB_PATHS, dbPath } from '../shared/schema';
 import { safeParse } from '../utils/safeStorage';
 import { effectiveSettings, routeSettingsUpdate, migrateExperience } from './experience';
 import { LEGACY_PROFILE_KEY, hasLegacyLearning } from '../services/prediction/legacyImport';
-import { importLegacyLearning } from '../services/suggestionEngine';
+import { personalKey } from '../services/prediction/personalStore';
+import { importLegacyLearning, learningRevision } from '../services/suggestionEngine';
 import { isAccountDeletionPaused, accountDataGeneration, trackAccountDataOperation, registerAccountDeletionStopper } from '../services/accountDeletionBarrier';
 
 const SETTINGS_STORAGE_KEY = '@aac_settings';
@@ -55,7 +56,7 @@ export { defaultSettings };
 // differ between devices and platforms, and the compact layout depends on
 // this device's screen. (Keeping them local also means a reset to "default"
 // (null), which the Realtime Database stores as a missing key, is not lost.)
-export const LOCAL_ONLY_KEYS = ['speechVoice', 'resumeDraft', 'editLock', 'speakWordsOnTap', 'compactLayout', 'boardLayoutSource', 'learningCarriedOver', 'personalLearning', 'aiPersonalisationEnabled', 'cloudSuggestionsEnabled'];
+export const LOCAL_ONLY_KEYS = ['speechVoice', 'resumeDraft', 'editLock', 'speakWordsOnTap', 'compactLayout', 'boardLayoutSource', 'learningCarriedOver', 'legacyLearningPending', 'personalLearning', 'aiPersonalisationEnabled', 'cloudSuggestionsEnabled'];
 
 /** The settings object as written to the cloud. Exported for tests. */
 export function toCloudSettings(settings) {
@@ -129,21 +130,23 @@ export function mergeRemoteSettings(local, remote) {
   return merged;
 }
 
-/**
- * Learning setting for a user upgrading from an earlier version. Earlier
- * versions learned on this device by default ("Learn from my usage", on
- * unless switched off). Someone with learned data who never switched it off
- * keeps learning; everyone else, and every new install, stays off. Returns
- * null when nothing changes (an explicit choice is never overridden).
- * Exported for tests.
- */
+// Earlier versions learned by default. Stored counts do not establish consent.
+// Preserve explicit current choices, and offer a one-time local import only
+// when migrating an older profile without an explicit opt-out.
 export function migrateLearning(stored, hadLegacyLearning) {
-  if (stored && typeof stored.personalLearning === 'boolean') return null;
-  if (!hadLegacyLearning) return null;
-  const keep = !(stored && stored.aiPersonalisationEnabled === false);
-  // learningCarriedOver lets Personalise and Settings say why learning is on
-  // (it was on in the earlier version), instead of "off until you turn it on".
-  return keep ? { personalLearning: true, learningCarriedOver: true } : { personalLearning: false };
+  if (typeof stored?.personalLearning === 'boolean') return null;
+  if (!hadLegacyLearning && stored?.personalLearning === undefined) return null;
+  if (!hadLegacyLearning || stored?.aiPersonalisationEnabled === false) return { personalLearning: false };
+  return { personalLearning: false, legacyLearningPending: true };
+}
+
+async function readLegacyProfile() {
+  try {
+    // Even an empty newer store may reflect words someone chose to forget.
+    // Do not restore from an older snapshot after that choice.
+    if (await AsyncStorage.getItem(personalKey()) !== null) return null;
+    return JSON.parse(await AsyncStorage.getItem(LEGACY_PROFILE_KEY));
+  } catch { return null; }
 }
 
 export const SettingsContext = createContext({
@@ -202,19 +205,11 @@ export function SettingsProvider({ children }) {
             ...migration,
             boardLayoutSource: migration.boardLayout === 'studio' ? 'new-install' : 'existing-install',
           };
-          persistInitial(loadedSettings);
         }
-        // Someone who was already learning in an earlier version keeps
-        // learning, with what was learned carried over (once).
-        const legacyRaw = await AsyncStorage.getItem(LEGACY_PROFILE_KEY).catch(() => null);
-        let legacy = null;
-        try { legacy = legacyRaw ? JSON.parse(legacyRaw) : null; } catch { legacy = null; }
-        const learning = unreadable ? null : migrateLearning(hasStored ? parsed : null, hasLegacyLearning(legacy));
-        if (learning) {
-          loadedSettings = { ...loadedSettings, ...learning };
-          persistInitial(loadedSettings);
-          if (learning.personalLearning) importLegacyLearning(legacy).catch(() => {});
-        }
+        const legacy = typeof parsed?.personalLearning === 'boolean' ? null : await readLegacyProfile();
+        const learning = migrateLearning(hasStored ? parsed : null, hasLegacyLearning(legacy));
+        if (learning) loadedSettings = { ...loadedSettings, ...learning };
+        if (migration || learning) persistInitial(loadedSettings);
         if (!isAccountDeletionPaused() && generation === accountDataGeneration()) {
           latestSettings.current = loadedSettings;
           setSettings(loadedSettings);
@@ -278,6 +273,12 @@ export function SettingsProvider({ children }) {
     const newSettings = routeSettingsUpdate(previous, updates);
     // An explicit board choice is final: cloud migration never overrides it.
     if (updates.boardLayout || updates.gridSize || updates.controlsPosition) newSettings.boardLayoutSource = 'chosen';
+    const importing = previous.legacyLearningPending === true && previous.personalLearning === false
+      && updates.personalLearning === true;
+    const revision = importing ? learningRevision() : null;
+    // Consume the offer durably before using old data. Later off/on toggles
+    // must never restore a word someone has since forgotten.
+    if (importing) newSettings.legacyLearningPending = false;
     const changed = {};
     Object.keys(newSettings).forEach((k) => {
       if (newSettings[k] !== previous[k]) changed[k] = newSettings[k];
@@ -285,9 +286,17 @@ export function SettingsProvider({ children }) {
     latestSettings.current = newSettings;
     setSettings(newSettings);
 
-    // Write locally first (always succeeds)
+    // Only import after the opt-in has been saved.
     try {
       await trackAccountDataOperation(AsyncStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(newSettings)));
+      if (importing) {
+        const current = () => !isAccountDeletionPaused() && generation === accountDataGeneration()
+          && latestSettings.current.personalLearning === true && learningRevision() === revision;
+        const legacy = await readLegacyProfile();
+        if (current() && hasLegacyLearning(legacy)) {
+          await trackAccountDataOperation(importLegacyLearning(legacy, current));
+        }
+      }
     } catch (e) {
       console.warn('Failed to save settings locally:', e);
     }

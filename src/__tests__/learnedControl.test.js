@@ -81,9 +81,9 @@ describe('learning carried over from earlier versions', () => {
     expect(hasLegacyLearning({ totalWordSelections: 0 })).toBe(false);
   });
 
-  test('settings: earlier learners keep learning, everyone else stays off', () => {
-    expect(migrateLearning(null, true)).toEqual({ personalLearning: true, learningCarriedOver: true });
-    expect(migrateLearning({ theme: 'dark' }, true)).toEqual({ personalLearning: true, learningCarriedOver: true });
+  test('settings: old counts never opt a person into learning', () => {
+    expect(migrateLearning(null, true)).toEqual({ personalLearning: false, legacyLearningPending: true });
+    expect(migrateLearning({ theme: 'dark' }, true)).toEqual({ personalLearning: false, legacyLearningPending: true });
     expect(migrateLearning({ aiPersonalisationEnabled: false }, true)).toEqual({ personalLearning: false });
     expect(migrateLearning(null, false)).toBeNull(); // new install: default (off)
     expect(migrateLearning({ personalLearning: false }, true)).toBeNull(); // explicit choice wins

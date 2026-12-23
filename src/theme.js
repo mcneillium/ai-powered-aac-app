@@ -12,7 +12,6 @@ export const brand = {
   tagline: 'communication for everyone',
   primaryColor: '#2979FF',
   accentColor: '#448AFF',
-  privacyPolicyUrl: 'https://paulmartinmcneill.com/commai/privacy-policy',
   supportEmail: 'support@paulmartinmcneill.com',
 };
 
