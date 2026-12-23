@@ -38,7 +38,7 @@ def main():
         raise SystemExit('Install Inkscape to render the checked-in SVG masters.')
     logo = BRAND / 'logo'
     render(logo / 'voice-app-icon.svg', logo / 'icon-1024.png', 1024, 1024, True)
-    render(logo / 'voice-app-icon.svg', logo / 'icon-512.png', 512, 512, True)
+    render(logo / 'voice-app-icon.svg', logo / 'icon-512.png', 512, 512)  # Play requires RGBA
     render(logo / 'voice-app-icon.svg', ASSETS / 'icon.png', 1024, 1024, True)
     render(logo / 'voice-app-icon.svg', ASSETS / 'favicon.png', 48, 48, True)
     render(logo / 'voice-mark.svg', logo / 'brand-mark-256.png', 256, 256)

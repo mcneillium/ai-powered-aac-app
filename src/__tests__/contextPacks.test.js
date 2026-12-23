@@ -1,5 +1,5 @@
 // Tests for context packs data
-import { getContextPack, getContextPackIds, getAllContextPacks, contextPacks } from '../data/contextPacks';
+import { getContextPack, getContextPackIds, getAllContextPacks } from '../data/contextPacks';
 
 describe('contextPacks', () => {
   test('has at least 6 context packs', () => {

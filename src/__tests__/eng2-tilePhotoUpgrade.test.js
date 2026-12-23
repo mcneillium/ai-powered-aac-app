@@ -58,3 +58,26 @@ test('a stored "tiles/.." path never resolves to (and deletes) the documents fol
   await photos.removeTilePhoto('555');
   expect(FileSystem.deleteAsync).not.toHaveBeenCalledWith(`${NEW_DIR}..`, expect.anything());
 });
+
+test('unlink and index errors keep the managed reference for idempotent retry', async () => {
+  await AsyncStorage.setItem(KEY, JSON.stringify({ 111: OLD_ABS }));
+  await photos.loadTilePhotos();
+  FileSystem.deleteAsync.mockRejectedValueOnce(new Error('unlink'));
+  await expect(photos.removeTilePhoto('111')).rejects.toThrow('unlink');
+  expect(photos.getTilePhoto('111')).toBe(NEW_DIR + '111-1700000000000.jpg');
+  AsyncStorage.setItem.mockRejectedValueOnce(new Error('index'));
+  await expect(photos.removeTilePhoto('111')).rejects.toThrow('index');
+  expect(JSON.parse(await AsyncStorage.getItem(KEY))[111]).toBe(OLD_ABS);
+  await photos.removeTilePhoto('111');
+  await photos.loadTilePhotos();
+  expect(photos.getTilePhoto('111')).toBeNull();
+  expect(FileSystem.deleteAsync).toHaveBeenCalledTimes(3);
+});
+
+test('unlink only targets owned tile files, never picker or malformed paths', async () => {
+  await AsyncStorage.setItem(KEY, JSON.stringify({ a: 'content://external/photo', b: '../outside.jpg' }));
+  await photos.loadTilePhotos();
+  await photos.removeTilePhoto('a');
+  await photos.removeTilePhoto('b');
+  expect(FileSystem.deleteAsync).not.toHaveBeenCalled();
+});

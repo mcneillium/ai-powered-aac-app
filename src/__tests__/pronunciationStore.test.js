@@ -1,12 +1,12 @@
-jest.mock('@react-native-async-storage/async-storage', () => ({
-  getItem: jest.fn(() => Promise.resolve(null)),
-  setItem: jest.fn(() => Promise.resolve()),
-}));
-
 import {
   applyPronunciations, setPronunciation, removePronunciation,
   getPronunciations, _resetPronunciationsForTests,
 } from '../services/pronunciationStore';
+
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn(() => Promise.resolve(null)),
+  setItem: jest.fn(() => Promise.resolve()),
+}));
 
 beforeEach(() => _resetPronunciationsForTests([]));
 

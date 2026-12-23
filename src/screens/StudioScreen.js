@@ -6,6 +6,7 @@
 // - Learning: off until enabled; plain-language explanation, reset
 // - Protect: optional lock against accidental changes (never locks the board)
 
+import { reportWordSaveFailure, removeWordAndPhoto } from './wordEdits';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View, Text, ScrollView, TextInput, StyleSheet, Alert, Pressable, Platform,
@@ -13,6 +14,7 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { deleteLearnedData } from '../services/localData';
+import { getHomePage } from '../data/coreVocabulary';
 import { useSettings } from '../contexts/SettingsContext';
 import { MODE_DESCRIPTIONS } from '../contexts/experience';
 import { usePaper } from '../design/usePaper';
@@ -23,9 +25,9 @@ import {
   getSymbolState, subscribeSymbols, loadSymbolState, downloadSymbols, deleteSymbols, symbolCount,
 } from '../services/symbolStore';
 import {
-  loadCustomVocab, getCustomVocab, addCustomVocabItem, removeCustomVocabItem,
+  loadCustomVocab, getCustomVocab, addCustomVocabItem,
 } from '../services/customVocabStore';
-import { saveTilePhoto, removeTilePhoto, getTilePhoto, tilePhotoGeneration } from '../services/tilePhotoStore';
+import { saveTilePhoto, getTilePhoto, tilePhotoGeneration } from '../services/tilePhotoStore';
 import { searchVocabulary } from '../data/coreVocabulary';
 import { getLearningStats, setLearningEnabled } from '../services/suggestionEngine';
 
@@ -103,7 +105,13 @@ export default function StudioScreen() {
   };
 
   const saveWord = async () => {
-    const entry = await addCustomVocabItem(draft, category, 'manual');
+    let entry;
+    try {
+      entry = await addCustomVocabItem(draft, category, 'manual');
+    } catch {
+      reportWordSaveFailure();
+      return;
+    }
     if (!entry) {
       Alert.alert('Word not added', 'That word is empty or already on your board.');
       return;
@@ -116,7 +124,7 @@ export default function StudioScreen() {
   const removeWord = (item) => {
     Alert.alert('Remove word', `Remove “${item.word}” from your board?`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: async () => { await removeCustomVocabItem(item.id); await removeTilePhoto(item.id); refreshWords(); } },
+      { text: 'Remove', style: 'destructive', onPress: () => removeWordAndPhoto(item.id, refreshWords) },
     ]);
   };
 
@@ -130,17 +138,25 @@ export default function StudioScreen() {
   const confirmReset = () => {
     Alert.alert('Delete what Voice has learned?', 'Suggestions go back to the starting set. Your words, favourites and history are not affected.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: async () => { await deleteLearnedData(); updateSettings({ learningCarriedOver: false }); setStats(getLearningStats()); } },
+      { text: 'Delete', style: 'destructive', onPress: async () => { try {
+          await deleteLearnedData();
+        } catch {
+          Alert.alert('Deletion incomplete', 'Some learning may remain. Please try again.');
+          return;
+        }
+        updateSettings({ learningCarriedOver: false }); setStats(getLearningStats()); } },
     ]);
   };
 
   const mode = settings.uiMode === 'child' ? 'child' : 'adult';
   const previewButton = { id: 'preview', label: draft.trim() || 'your word', category, imageUri: photo || undefined };
 
+  const [gridPreview, setGridPreview] = useState(null);
+  const [previousGrid, setPreviousGrid] = useState(null);
   const segment = (label, key, options, help) => (
     <View style={styles.block}>
       <Text style={[type.heading, { color: c.ink, fontSize: 16, marginBottom: 6 }]}>{label}</Text>
-      <Segmented label={label} value={settings[key]} options={options} onChange={(v) => updateSettings({ [key]: v })} />
+      <Segmented label={label} value={settings[key]} options={options} onChange={(v) => key === 'gridSize' ? setGridPreview(v) : updateSettings({ [key]: v })} />
       {help ? <Text style={[type.body, { color: c.inkSoft, marginTop: 4 }]}>{help}</Text> : null}
     </View>
   );
@@ -181,17 +197,39 @@ export default function StudioScreen() {
           ], sym.downloaded ? null : 'Built-in pictures show now. Download picture symbols below for more detailed ones.')}
           {segment('Colours', 'theme', [{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'highContrast', label: 'High contrast' }])}
           <SwitchRow label="Speak each word" description="Say a word aloud as you add it." value={settings.speakWordsOnTap !== false} onValueChange={(v) => updateSettings({ speakWordsOnTap: v })} />
-          <SwitchRow label="Show suggestions" description="A row of suggested next words. They are never added for you." value={settings.predictionEnabled !== false} onValueChange={(v) => updateSettings({ predictionEnabled: v })} />
+          <SwitchRow label="Resume my message" description="Reopen a draft for up to two minutes on this device. Clear removes it. Leave off on shared devices." value={settings.resumeDraft === true} onValueChange={v => updateSettings({ resumeDraft: v })} />
+          <SwitchRow label="Show suggestions"  description="A row of suggested next words. They are never added for you." value={settings.predictionEnabled !== false} onValueChange={(v) => updateSettings({ predictionEnabled: v })} />
         </Card>
 
         <Card title="Board layout" caption="Shared by both modes, so a word is in the same place in Child and Adult.">
           {segment('Text size', 'textScale', [{ value: 1, label: 'Standard' }, { value: 1.25, label: 'Large' }, { value: 1.5, label: 'Extra large' }])}
           {segment('Words per row', 'gridSize', [{ value: 3, label: '3' }, { value: 4, label: '4' }, { value: 5, label: '5' }], 'Changing this moves words to new places. Change it rarely.')}
+          {gridPreview && gridPreview !== settings.gridSize ? (
+            <View>
+              <Text style={[type.body, { color: c.ink }]}>Preview · {gridPreview} words per row</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginVertical: space.sm }}>
+                {getHomePage().buttons.slice(0, gridPreview * 2).map(item => (
+                  <Text key={item.id} style={{ width: (100 / gridPreview) + '%', color: c.ink, textAlign: 'center', paddingVertical: space.md, borderWidth: 1, borderColor: c.line }}>{item.label}</Text>
+                ))}
+              </View>
+              <ActionButton label="Use this layout" onPress={() => {
+                setPreviousGrid(settings.gridSize);
+                updateSettings({ gridSize: gridPreview });
+                setGridPreview(null);
+              }} />
+              <ActionButton label="Keep current layout" onPress={() => setGridPreview(null)} />
+            </View>
+          ) : previousGrid ? (
+            <ActionButton label="Undo grid change" onPress={() => {
+              updateSettings({ gridSize: previousGrid });
+              setPreviousGrid(null);
+            }} />
+          ) : null}
           {segment('Layout', 'boardLayout', [{ value: 'studio', label: 'New' }, { value: 'classic', label: 'Classic' }], 'Classic is the familiar board from earlier versions. Your words and messages are the same in both.')}
           {segment('Message and controls', 'controlsPosition', [{ value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom (one hand)' }])}
         </Card>
 
-        <Card title="Picture symbols" caption={`ARASAAC pictograms for ${symbolCount()} board words. Downloaded once to this phone (about 1 MB), then they work offline. Nothing about you is sent.`}>
+        <Card title="Picture symbols" caption={`ARASAAC pictograms for ${symbolCount()} board words. Downloaded once to this phone (about 1 MB), then they work offline. The symbol server receives image requests and network information.`}>
           {progress ? (
             <Text style={[type.body, { color: c.ink }]} accessibilityLiveRegion="polite">Downloading {progress.done} of {progress.total}…</Text>
           ) : sym.downloaded ? (

@@ -15,12 +15,13 @@ export const REPAIR_PHRASES = [
   { id: 'about', text: "It's about something else" },
   { id: 'nearly', text: "You're close" },
   { id: 'show', text: 'I will show you' },
+  { id: 'disagree', text: 'I disagree' },
+  { id: 'change', text: 'I changed my mind' },
 ];
 
 const normalise = (s) => s.replace(/\s+/g, ' ').trim();
 const capitalise = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const stripEnd = (s) => s.replace(/[.!?,\s]+$/, '');
-const FILLER = new Set(['the', 'a', 'an', 'is', 'am', 'are', 'to', 'very', 'really', 'just']);
 
 /**
  * Alternative wordings for a message. Each option: { id, label, text }.
@@ -30,7 +31,9 @@ export function rephraseOptions(message) {
   const original = normalise(message || '');
   if (!original) return [];
   const base = stripEnd(original);
-  const lower = base.toLowerCase();
+  if (!base) return [];
+  const lower = base.toLowerCase().replace(/’/g, "'");
+  const sentence = /[.!?]$/.test(original) ? original : original + '.';
   const out = [];
   const add = (id, label, text) => {
     const t = normalise(text);
@@ -39,39 +42,25 @@ export function rephraseOptions(message) {
     }
   };
 
-  // "I want X" → polite request and question form.
-  const want = lower.match(/^i (want|need) (.+)$/);
-  if (want && want[1] === 'want') {
-    const rest = base.slice(base.length - want[2].length);
-    add('polite', 'More polite', `I would like ${rest}, please.`);
-    add('question', 'As a question', `Can I have ${rest}?`);
-  } else if (want) {
-    // "need" is kept: softening it to "would like" would change the meaning.
-    add('polite', 'More polite', `${capitalise(base)}, please.`);
-  } else if (!/\bplease\b/i.test(base)) {
-    add('polite', 'More polite', `${capitalise(base)}, please.`);
+  // Keep requests to stop and negation intact. Never strip intensity,
+  // tense or question marks to produce a shorter alternative.
+  const negative = /\b(no|never|not|stop|dont|cannot|refuse|disagree|leave me alone)\b|n't\b/.test(lower);
+  const want = /^i want .+$/i.test(base);
+  if (negative) {
+    add('firm', 'Firmer', sentence + ' I mean it.');
+  } else if (!/[.?!]|\bplease\b/i.test(base) && !/[?!]$/.test(original)) {
+    if (want) {
+      const rest = base.slice('I want '.length);
+      add('polite', 'More polite', 'I would like ' + rest + ', please.');
+      // "Can I have to leave?" changes the intended request.
+      if (!/\b(to|you|him|her|them|us|me)\b/i.test(rest)) add('question', 'As a question', 'Can I have ' + rest + '?');
+    } else if (/^i need /.test(lower)) {
+      add('polite', 'More polite', capitalise(base) + ', please.');
+    } else if (/^(can|could|may) i\b/.test(lower)) {
+      add('question', 'As a question', capitalise(base) + '?');
+    }
   }
-
-  // "can i ..." → make sure it reads as a question.
-  if (/^(can|could|may) i\b/.test(lower) && !/\?$/.test(original)) {
-    add('question', 'As a question', `${capitalise(base)}?`);
-  }
-
-  // Short form: drop filler words, keep the user's own content words.
-  const words = base.split(' ');
-  const short = words.filter((w) => !FILLER.has(w.toLowerCase()));
-  if (short.length >= 1 && short.length < words.length) add('shorter', 'Shorter', capitalise(short.join(' ')));
-
-  // Emphasis without adding new information.
-  add('important', 'This is important', `${capitalise(base)}. This is important.`);
-
-  // Refusals: a clearer, firmer form.
-  if (/^(no|not|stop|don't|dont)\b/.test(lower)) {
-    add('firm', 'Firmer', `${capitalise(base)}. I mean it.`);
-  }
-
-  // Ask the listener to check understanding.
-  add('check', 'Check they understood', `${capitalise(base)}. Did you understand?`);
-
+  add('important', 'This is important', sentence + ' This is important.');
+  add('check', 'Check they understood', sentence + ' Did you understand?');
   return out;
 }

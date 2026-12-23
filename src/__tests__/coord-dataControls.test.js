@@ -64,12 +64,13 @@ test('when "Delete my words and messages" removes the keys, the old usage profil
   await aiProfile.loadAIProfile();
   await aiProfile.recordWordSelection('zebedee', ['see'], false);
   let inMemoryAtRemoval = null;
+  const original = AsyncStorage.multiRemove.getMockImplementation();
   const spy = jest.spyOn(AsyncStorage, 'multiRemove');
   spy.mockImplementation(async (keys) => {
     if (inMemoryAtRemoval === null && keys.includes('@aac_ai_profile')) inMemoryAtRemoval = aiProfile.getTopWords(5);
   });
   await localData.deleteLocalPersonalData();
-  spy.mockRestore();
+  spy.mockImplementation(original);
   expect(inMemoryAtRemoval).not.toBeNull();
   expect(inMemoryAtRemoval).not.toContain('zebedee');
 });
@@ -78,4 +79,46 @@ test('carried-over learning is flagged so the UI can explain it, and the flag st
   const { migrateLearning, LOCAL_ONLY_KEYS } = require('../contexts/SettingsContext');
   expect(migrateLearning(null, true)).toEqual({ personalLearning: true, learningCarriedOver: true });
   expect(LOCAL_ONLY_KEYS).toContain('learningCarriedOver');
+});
+
+test('explicit learning deletion rejects failed prediction removal, then removes every backup on retry', async () => {
+  const keys = ['wordPredictionModel__corrupt', 'wordFrequencyModel__corrupt',
+    '@aac_ai_profile__corrupt', '@voice_prediction_personal_v1:default__corrupt'];
+  for (const key of keys) await AsyncStorage.setItem(key, 'synthetic');
+  AsyncStorage.multiRemove.mockRejectedValueOnce(new Error('unavailable'));
+  await expect(localData.deleteLearnedData()).rejects.toThrow();
+  await localData.deleteLearnedData();
+  for (const key of keys) expect(await AsyncStorage.getItem(key)).toBeNull();
+});
+
+test('a legacy write failure is reported rather than mistaken for a complete reset', async () => {
+  await aiProfile.recordWordSelection('synthetic');
+  await aiProfile.flushAIProfile();
+  AsyncStorage.setItem.mockRejectedValueOnce(new Error('disk'));
+  await expect(localData.deleteLearnedData()).rejects.toThrow();
+  await localData.deleteLearnedData();
+  await aiProfile.loadAIProfile();
+  expect(aiProfile.hasLearnedData()).toBe(false);
+});
+
+test('reset drains an older background save and ignores a stale profile read', async () => {
+  await aiProfile.recordWordSelection('synthetic');
+  const set = AsyncStorage.setItem.getMockImplementation();
+  let finish;
+  AsyncStorage.setItem.mockImplementationOnce((k, v) => new Promise(resolve => {
+    finish = async () => { await set(k, v); resolve(); };
+  }));
+  const writing = aiProfile.flushAIProfile();
+  await Promise.resolve();
+  let complete;
+  AsyncStorage.getItem.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+  const reading = aiProfile.loadAIProfile();
+  const reset = localData.deleteLearnedData();
+  await finish();
+  await Promise.all([writing, reset]);
+  complete(JSON.stringify({ version: 1, totalWordSelections: 20, bigrams: {} }));
+  await reading;
+  expect(aiProfile.hasLearnedData()).toBe(false);
+  await aiProfile.loadAIProfile();
+  expect(aiProfile.hasLearnedData()).toBe(false);
 });

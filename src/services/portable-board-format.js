@@ -4,7 +4,13 @@ export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 export const MAX_ITEMS = 250;
 export const MAX_PHOTO_BASE64 = 2 * 1024 * 1024;
 const CATEGORIES = new Set(['pronoun', 'verb', 'adjective', 'noun', 'social', 'important', 'misc']);
-const normal = (word) => String(word).trim().toLocaleLowerCase();
+const normal = (word) => String(word).trim().toLowerCase();
+
+// Only Voice-generated IDs may become tile filenames. Older files omit
+// tileId entirely. Foreign id fields remain deliberately ignored.
+export function portableTileId(id) {
+  return typeof id === 'string' && /^(?:[0-9]{1,16}|support_[A-Za-z0-9_-]{16,64})$/.test(id);
+}
 
 export function safePhoto(photo) {
   if (photo == null) return null;
@@ -27,20 +33,30 @@ export function parsePortableBoard(raw) {
   // Core-page snapshots are reference-only and never trusted for import.
   return {
     format: PORTABLE_FORMAT, version: 1,
+    ...([2, 3, 4, 5].includes(value.columns) ? { columns: value.columns } : {}),
     personalWords: value.personalWords.map((item) => {
       if (!item || typeof item.word !== 'string' || !item.word.trim() || item.word.length > 120 || /[\u0000-\u001f]/.test(item.word) || !CATEGORIES.has(item.category)) throw new Error('A personal word has an invalid label or category.');
-      return { word: item.word.trim(), category: item.category, photo: safePhoto(item.photo) };
+      if (item.tileId !== undefined && !portableTileId(item.tileId)) throw new Error('A tile identifier is invalid.');
+      return { word: item.word.trim(), category: item.category, photo: safePhoto(item.photo),
+        ...(item.tileId ? { tileId: item.tileId } : {}) };
     }),
   };
 }
 
-export function previewPortableImport(board, existingWords = [], coreLabels = []) {
+export function previewPortableImport(board, existingWords = [], coreLabels = [], reserved = () => false) {
+  const ids = new Set(existingWords.map(item => String(item.id)));
   const existing = new Set([...existingWords.map((item) => normal(item.word)), ...coreLabels.map(normal)]);
   const add = [];
   const skipped = [];
   for (const item of board.personalWords) {
     if (existing.has(normal(item.word))) skipped.push({ word: item.word, reason: 'Label already exists: kept existing word and picture' });
-    else { add.push(item); existing.add(normal(item.word)); }
+    else if (item.tileId && (ids.has(item.tileId) || reserved(item.tileId))) {
+      skipped.push({ word: item.word, reason: 'Tile ID is already used or was removed. Current board kept.' });
+    } else {
+      add.push(item);
+      existing.add(normal(item.word));
+      if (item.tileId) ids.add(item.tileId);
+    }
   }
   return { add, skipped };
 }

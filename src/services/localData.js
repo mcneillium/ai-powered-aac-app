@@ -19,6 +19,18 @@ import { clearPrivateExports } from './privateExportCache';
 import { CONVERSATION_KEY, clearConversationWorkspace } from './conversation-workspace';
 import { cancelAndDrainPortableImport } from './portable-board-files';
 
+// Navigation keeps the board mounted across tabs. Clearing storage alone
+// leaves the last utterance, draft and Undo reachable until the next launch.
+const boardResetListeners = new Set();
+export function subscribeBoardReset(listener) {
+  boardResetListeners.add(listener);
+  return () => boardResetListeners.delete(listener);
+}
+
+export function resetBoardSession() {
+  for (const listener of boardResetListeners) listener();
+}
+
 /** Messages, words and what was learned from them. */
 export const PERSONAL_KEYS = [
   '@aac_sentence_history',
@@ -57,9 +69,16 @@ export const SETTINGS_KEYS = ['@aac_settings', 'currentSessionId', 'lastActivity
  * reads. Words, favourites and history are not touched.
  */
 export async function deleteLearnedData() {
-  await Promise.all([resetLearning(), resetAIProfile()].map((p) => Promise.resolve(p).catch(() => {})));
+  await resetBothStores();
   // Learned data from earlier versions of the app.
-  await AsyncStorage.multiRemove(LEGACY_LEARNED_KEYS).catch(() => {});
+  const keys = [...LEGACY_LEARNED_KEYS, '@aac_ai_profile', personalKey(DEFAULT_PROFILE_ID)];
+  await AsyncStorage.multiRemove([...LEGACY_LEARNED_KEYS, ...keys.map(k => k + CORRUPT_SUFFIX)]);
+}
+
+async function resetBothStores() {
+  // Wait for both operations even on failure so retry cannot race either.
+  const results = await Promise.allSettled([resetLearning(), resetAIProfile()]);
+  if (results.some(r => r.status === 'rejected')) throw new Error('Could not reset all learning.');
 }
 
 export async function deleteLocalPersonalData({ includeSettings = false } = {}) {
@@ -70,11 +89,10 @@ export async function deleteLocalPersonalData({ includeSettings = false } = {}) 
   // Every tile photo, not only those of words still in the list: a word
   // removed elsewhere can leave its photo behind.
   // Account deletion must preserve authentication if files cannot be removed.
-  await removeAllTilePhotos({ strict: includeSettings });
-  await resetLearning().catch(() => {});
+  await removeAllTilePhotos({ strict: true });
   // Clear the usage profile in memory first, so a background flush cannot
   // write the old profile back after the keys are removed.
-  await resetAIProfile().catch(() => {});
+  await resetBothStores();
   const keys = includeSettings ? [...PERSONAL_KEYS, ...SETTINGS_KEYS] : PERSONAL_KEYS;
   // Also the backups safeStorage keeps of unreadable data: they hold the
   // same personal content.
@@ -84,5 +102,6 @@ export async function deleteLocalPersonalData({ includeSettings = false } = {}) 
     loadFavourites({ reload: true }), loadSentenceHistory({ reload: true }),
     loadCustomVocab({ reload: true }), loadPronunciations({ reload: true }),
     loadTilePhotos(), loadAIProfile(),
-  ].map((p) => Promise.resolve(p).catch(() => {})));
+  ]);
+  resetBoardSession();
 }

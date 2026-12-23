@@ -56,3 +56,10 @@ test('a failed local photo-index removal also prevents Auth deletion', async () 
   await startDelete();
   expect(deleteUser).not.toHaveBeenCalled();
 });
+
+test('local-only erasure reports a failed folder removal, then permits retry', async () => {
+  const { deleteLocalPersonalData } = require('../services/localData');
+  FileSystem.deleteAsync.mockRejectedValueOnce(new Error('synthetic file failure'));
+  await expect(deleteLocalPersonalData()).rejects.toThrow('tile photos');
+  await expect(deleteLocalPersonalData()).resolves.toBeUndefined();
+});

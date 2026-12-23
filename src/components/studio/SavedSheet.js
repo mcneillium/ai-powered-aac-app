@@ -12,7 +12,7 @@ import { useOverlayScan } from '../../hooks/useOverlayScan';
 
 export default function SavedSheet({
   visible, onClose, favourites, history, hasWords, isCurrentFavourite,
-  onToggleCurrent, onFavourite, onHistory, onRemoveFavourite,
+  onToggleCurrent, onFavourite, onHistory, onRemoveFavourite, lastSpoken, speaking, onRepeat,
 }) {
   const { c } = usePaper();
   const [tab, setTab] = useState('favourites');
@@ -20,6 +20,7 @@ export default function SavedSheet({
     ? favourites.map((f) => ({ id: `fav-${f.id}`, onSelect: () => onFavourite(f.phrase) }))
     : history.map((h, i) => ({ id: `his-${i}`, onSelect: () => onHistory(h.text) }));
   const focused = useOverlayScan(visible, [
+    ...(lastSpoken ? [{ id: 'repeat', onSelect: onRepeat }] : []),
     ...(hasWords ? [{ id: 'toggle', onSelect: onToggleCurrent }] : []),
     { id: 'tab', onSelect: () => setTab((v) => (v === 'favourites' ? 'recent' : 'favourites')) },
     ...rows,
@@ -27,6 +28,17 @@ export default function SavedSheet({
   ]);
   return (
     <Sheet visible={visible} onClose={onClose} title="Saved" subtitle="Tap a message to say it again." closeFocused={focused === 'close'} scanning={focused !== null}>
+      {lastSpoken ? (
+        <ActionButton
+          icon={speaking ? 'stop' : 'refresh'}
+          label={speaking ? 'Stop speaking' : 'Repeat last message'}
+          a11yLabel={speaking ? 'Stop speaking' : 'Repeat last message: ' + lastSpoken}
+          onPress={onRepeat}
+          size={touch.min}
+          focused={focused === 'repeat'}
+          style={{ marginBottom: space.md }}
+        />
+      ) : null}
       <ActionButton
         icon={isCurrentFavourite ? 'star' : 'star-outline'}
         label={isCurrentFavourite ? 'Remove this message from favourites' : 'Save this message as a favourite'}

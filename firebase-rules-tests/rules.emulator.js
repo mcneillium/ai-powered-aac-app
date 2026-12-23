@@ -174,3 +174,121 @@ describe('storage rules: checklist §1b', () => {
     await assertFails(uploadBytes(storageRef(storage(guest), 'users/guest1/x.jpg'), bytes(1), { contentType: 'image/jpeg' }));
   });
 });
+
+describe('operational event contract', () => {
+  test('exact dashboard shape is accepted, transcripts and nested timestamp payloads are denied', async () => {
+    const log = ref(db(alice), 'userLogs/alice/dashboard');
+    const entry = { action: 'Viewed logs', timestamp: 123, level: 'INFO', targetUserId: UID, carerId: UID, source: 'dashboard' };
+    await assertSucceeds(set(log, entry));
+    for (const extra of [{ transcript: 'private' }, { syncTimestamp: { message: 'private' } }, { serverTimestamp: 'private' }]) {
+      await assertFails(set(log, { ...entry, ...extra }));
+    }
+  });
+
+  test('self-selected caregiver role grants no access, including to the experimental path', async () => {
+    await set(ref(db(alice), 'users/alice/role'), 'caregiver');
+    for (const key of ['users', 'userLogs', 'customVocab', 'userSettings', 'boardSupport']) {
+      await assertFails(get(ref(db(alice), key)));
+      await assertFails(get(ref(db(alice), key + '/bob')));
+      await assertFails(set(ref(db(alice), key + '/bob'), null));
+    }
+    await assertFails(set(ref(db(alice), 'boardSupport/alice/bob'), { inviteId: '0123456789abcdef' }));
+  });
+});
+
+// Run after the production cases. Rules are only expanded in this final block.
+describe('isolated board support experiment', () => {
+  let helper;
+  const pair = 'boardSupport/alice/bob';
+  const inviteId = '0123456789abcdef';
+  const proposal = { inviteId, word: 'garden' };
+  beforeAll(async () => {
+    await env.cleanup();
+    env = await initializeTestEnvironment({
+      projectId: PROJECT_ID,
+      database: {
+        rules: require('./demoRules'),
+        ...emulatorHost('FIREBASE_DATABASE_EMULATOR_HOST', process.env.FIREBASE_DATABASE_EMULATOR_HOST),
+      },
+    });
+    const person = uid => env.authenticatedContext(uid, { firebase: { sign_in_provider: 'password' } });
+    alice = person(UID);
+    helper = person('bob');
+    guest = env.authenticatedContext('guest1', { firebase: { sign_in_provider: 'anonymous' } });
+  });
+
+  test('explicit invitation, confirmation, one bounded suggestion and revocation', async () => {
+    const owner = ref(db(alice), pair);
+    const other = ref(db(helper), pair);
+    await assertFails(set(other, { inviteId }));
+    await assertFails(set(owner, { inviteId, confirmedId: inviteId }));
+    await assertSucceeds(set(owner, { inviteId }));
+    await assertSucceeds(get(other));
+    await assertFails(get(ref(db(helper), 'boardSupport/alice')));
+    await assertFails(set(ref(db(helper), pair + '/proposal'), proposal));
+    await assertFails(set(ref(db(alice), pair + '/confirmedId'), inviteId));
+    await assertSucceeds(set(ref(db(helper), pair + '/confirmedId'), inviteId));
+    for (const path of ['userLogs', 'userSettings', 'customVocab', 'users']) {
+      await assertFails(get(ref(db(helper), path + '/alice')));
+      await assertFails(set(ref(db(helper), path + '/alice'), null));
+    }
+    const slot = ref(db(helper), pair + '/proposal');
+    await assertFails(set(slot, { ...proposal, personalLearning: true }));
+    await assertFails(set(slot, { ...proposal, word: 'x'.repeat(101) }));
+    await assertSucceeds(set(slot, proposal));
+    await assertFails(set(slot, { ...proposal, word: 'other' }));
+    expect((await get(owner)).val().proposal).toEqual(proposal);
+    await assertSucceeds(set(owner, null));
+    await assertFails(get(other));
+    await assertFails(set(slot, proposal));
+    await set(owner, { inviteId: 'fedcba9876543210' });
+    await assertFails(set(ref(db(helper), pair + '/confirmedId'), inviteId));
+    await assertSucceeds(set(other, null));
+    expect((await get(owner)).exists()).toBe(false);
+  });
+
+  test('guest and unrelated identities denied, owner deletion removes outstanding access', async () => {
+    await assertFails(set(ref(db(guest), 'boardSupport/guest1/bob'), { inviteId }));
+    await set(ref(db(alice), 'boardSupport/alice/guest1'), { inviteId });
+    await assertFails(get(ref(db(guest), 'boardSupport/alice/guest1')));
+    await assertFails(get(ref(db(helper), 'boardSupport/alice/guest1')));
+    await set(ref(db(alice), pair), { inviteId });
+    await assertSucceeds(set(ref(db(alice), 'boardSupport/alice'), null));
+    await assertFails(get(ref(db(helper), pair)));
+  });
+  test('dashboard proposal reaches only the approved board and survives local reload', async () => {
+    const disk = new Map();
+    const local = { id: 'familiar', word: 'home', category: 'noun' };
+    disk.set('@aac_custom_vocab', JSON.stringify([local]));
+    const storage = {
+      getItem: async key => disk.get(key) ?? null,
+      setItem: async (key, value) => { disk.set(key, value); },
+    };
+    const config = { db: db(alice), auth: { currentUser: { uid: UID } } };
+    jest.doMock('../firebaseConfig', () => config);
+    jest.doMock('@react-native-async-storage/async-storage', () => storage);
+    jest.doMock('../src/services/tilePhotoStore', () => ({ getTilePhoto: () => null }));
+    const { reviewDemoBoard } = require('../src/services/demoBoard');
+    const board = require('../src/services/customVocabStore');
+    await board.loadCustomVocab();
+    const support = reviewDemoBoard();
+    await support.invite('bob', inviteId);
+    await set(ref(db(helper), pair + '/confirmedId'), inviteId);
+    await set(ref(db(helper), pair + '/proposal'), proposal);
+    expect((await support.read('bob')).proposal).toEqual(proposal);
+    expect(board.getCustomVocab()).toEqual([local]);
+    await board.updateCustomVocabItem('familiar', { word: 'flat' });
+    const save = storage.setItem;
+    storage.setItem = async () => { throw new Error('disk full'); };
+    await expect(support.accept('bob', inviteId)).rejects.toThrow('disk full');
+    expect(board.getCustomVocab()).toHaveLength(1);
+    storage.setItem = save;
+    await expect(support.accept('bob', inviteId)).resolves.toEqual({ saved: true, closed: true });
+    await assertFails(get(ref(db(helper), pair)));
+    config.auth.currentUser = null;
+    await board.loadCustomVocab({ reload: true });
+    expect(board.getCustomVocab().map(item => [item.id, item.word])).toEqual([
+      ['familiar', 'flat'], ['support_' + inviteId, 'garden'],
+    ]);
+  });
+});

@@ -66,8 +66,8 @@
           "targetUserId": { ".validate": "newData.isString() && newData.val().length <= 128" },
           "carerId": { ".validate": "newData.isString() && newData.val().length <= 128" },
           "synced": { ".validate": "newData.isBoolean()" },
-          "syncTimestamp": { ".validate": "true" },
-          "serverTimestamp": { ".validate": "true" },
+          "syncTimestamp": { ".validate": "newData.isNumber()" },
+          "serverTimestamp": { ".validate": "newData.isNumber()" },
           "count": { ".validate": "newData.isNumber()" },
           "error": { ".validate": "newData.isString() && newData.val().length <= 200" },
           "deviceInfo": {

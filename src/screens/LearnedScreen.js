@@ -42,7 +42,13 @@ export default function LearnedScreen() {
       'Suggestions go back to the built-in ones. Your words, messages and settings are not touched. This cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: async () => { await deleteLearnedData(); updateSettings({ learningCarriedOver: false }); refresh(); } },
+        { text: 'Delete', style: 'destructive', onPress: async () => { try {
+          await deleteLearnedData();
+        } catch {
+          Alert.alert('Deletion incomplete', 'Some learning may remain. Please try again.');
+          return;
+        }
+        updateSettings({ learningCarriedOver: false }); refresh(); } },
       ]
     );
   };

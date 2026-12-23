@@ -57,6 +57,12 @@ function resolve(stored) {
   return `${DIR}${stored}`;
 }
 
+// Never delete an external picker URI or a path outside managed storage.
+function managedPhoto(uri) {
+  return Platform.OS !== 'web' && DIR && uri?.startsWith(DIR) &&
+    /^[a-zA-Z0-9_-]+[.](jpg|jpeg|png|webp|heic)$/i.test(uri.slice(DIR.length));
+}
+
 export function getTilePhoto(itemId) {
   return resolve(photos[itemId]);
 }
@@ -80,7 +86,7 @@ export function saveTilePhoto(itemId, sourceUri, expectedGeneration = generation
     photos = { ...photos, [itemId]: stored };
     await AsyncStorage.setItem(KEY, JSON.stringify(photos));
     // Await file cleanup too: removeAll must drain all photo operations.
-    if (old && Platform.OS !== 'web') await FileSystem.deleteAsync(old, { idempotent: true }).catch(() => {});
+    if (managedPhoto(old) && old !== resolve(stored)) await FileSystem.deleteAsync(old, { idempotent: true });
     checkSaveGeneration(expectedGeneration);
     return resolve(stored);
   });
@@ -95,9 +101,11 @@ export function removeTilePhoto(itemId) {
     if (!old) return;
     const next = { ...photos };
     delete next[itemId];
-    photos = next;
-    await AsyncStorage.setItem(KEY, JSON.stringify(photos)).catch(() => {});
-    if (Platform.OS !== 'web') await FileSystem.deleteAsync(old, { idempotent: true }).catch(() => {});
+    // Keep the reference until both operations succeed. An idempotent retry
+    // also covers a crash after unlink and before the index write.
+    if (managedPhoto(old)) await FileSystem.deleteAsync(old, { idempotent: true });
+    await AsyncStorage.setItem(KEY, JSON.stringify(next));
+    if (started === generation) photos = next;
   });
 }
 

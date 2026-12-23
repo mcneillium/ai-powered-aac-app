@@ -1,0 +1,107 @@
+/* eslint-env node */
+// Disposable GitHub-hosted emulators only. No credentials or production package.
+const d = require('./drv');
+const fs = require('fs');
+const path = require('path');
+const RUN = process.env.RUN;
+if (process.env.GITHUB_ACTIONS !== 'true' || process.env.VOICE_RUNNER !== 'github-hosted' ||
+    process.env.SERIAL !== 'emulator-5554' || !/^api-(24|36)$/.test(RUN) ||
+    d.sh('getprop ro.kernel.qemu').trim() !== '1' ||
+    d.sh('getprop ro.build.version.sdk').trim() !== RUN.slice(4)) {
+  throw new Error('Expected the disposable hosted runner emulator');
+}
+
+const timings = {};
+const message = 'Message: I need help';
+const show = 'Show sentence on full screen for your conversation partner';
+async function requireNode(label, timeout = 12000) {
+  const hit = await d.find(label, { timeout });
+  if (!hit || hit.package !== d.PKG || hit.y2 <= hit.y1) throw new Error('Missing control: ' + label);
+  return hit;
+}
+async function tap(label) {
+  const control = await requireNode(label);
+  if (control.enabled !== 'true') throw new Error('Disabled control: ' + label);
+  await d.tap(control);
+}
+async function capture(name, label) {
+  await requireNode(label);
+  d.screenshot(name);
+  d.check(name, true, String(label));
+}
+
+async function smoke() {
+  const { sh } = d;
+  if (RUN === 'api-36') sh('cmd connectivity airplane-mode enable');
+  else {
+    sh('settings put global airplane_mode_on 1');
+    sh('am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true');
+  }
+  sh('svc wifi disable');
+  sh('svc data disable');
+  await d.sleep(2500);
+  if (sh('settings get global airplane_mode_on').trim() !== '1') throw new Error('Airplane mode failed');
+  d.check('airplane', true, 'Airplane setting enabled, Wi-Fi and mobile data disabled');
+  const start = Date.now();
+  d.launch();
+  await capture('01-welcome', 'Close Welcome to Voice');
+  timings.launchToWelcomeMs = Date.now() - start;
+  await tap('Close Welcome to Voice');
+  await requireNode(/^Say I need\./);
+  timings.launchToBoardIncludingWelcomeMs = Date.now() - start;
+  await capture('02-board', /^Message is empty/);
+  await tap(/^Say I need\./);
+  // On a small display help is below the initial viewport. Scroll within
+  // the vocabulary list, leaving the message and its controls untouched.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const nodes = await d.dump();
+    const help = nodes.find(n => /^Say help\./.test(n.label) && n.y2 - n.y1 > 25);
+    if (help) break;
+    const grid = nodes.filter(n => /^Say .+\./.test(n.label) && n.package === d.PKG && n.y2 > n.y1);
+    if (!grid.length) throw new Error('No visible vocabulary');
+    const bottom = Math.max(...grid.map(n => n.y2)) - 15;
+    const top = Math.min(...grid.map(n => n.y1)) + 15;
+    const x = grid[0].cx;
+    sh('input swipe ' + [x, bottom, x, top, 700].join(' '));
+    await d.sleep(700);
+  }
+  await tap(/^Say help\./);
+  await capture('03-composed', message);
+  await tap('Delete last word');
+  await requireNode('Message: I need');
+  await tap('Undo last change to the sentence');
+  await capture('04-undo', message);
+  await tap(show);
+  await requireNode('Back to board');
+  await capture('05-show', message);
+  await tap('Back to board');
+  await tap('Help me explain');
+  await capture('06-repair', "Say: That's not what I meant");
+  await tap("Say: That's not what I meant");
+  d.note('Repair action tapped. Audio playback and human listening are not verified.');
+  await tap('Close Help me explain');
+  await capture('07-return', message);
+  sh('settings put system font_scale 1.5');
+  await d.sleep(6500);
+  if (Number(sh('settings get system font_scale').trim()) !== 1.5) throw new Error('Font scale failed');
+  await capture('08-large-text', message);
+  await tap(show);
+  await capture('09-large-show', 'Back to board');
+  await tap('Back to board');
+  await capture('10-large-return', message);
+  d.forceStop();
+  const restart = Date.now();
+  d.launch();
+  await requireNode('Help me explain', 30000);
+  timings.restartToBoardMs = Date.now() - restart;
+  await capture('11-restart', /^Message is empty/);
+}
+
+smoke().catch(error => {
+  d.check('journey', false, error.message);
+  try { d.screenshot('failure'); } catch { /* emulator may have stopped */ }
+}).finally(() => {
+  d.note('Timings include ADB and UIAutomator polling overhead.');
+  fs.writeFileSync(path.join(d.OUT, 'timings.json'), JSON.stringify(timings, null, 2));
+  if (d.saveResults()) process.exitCode = 1;
+});

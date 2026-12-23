@@ -21,8 +21,9 @@ import { useNavigation } from '@react-navigation/native';
 import { useSettings } from '../contexts/SettingsContext';
 import { getPalette, brand } from '../theme';
 import { speak, getAvailableVoices, buildSpeechOptions } from '../services/speechService';
-import { resetAIProfile, hasLearnedData } from '../services/aiProfileStore';
-import { resetLearning, setLearningEnabled } from '../services/suggestionEngine';
+import { deleteLearnedData } from '../services/localData';
+import { hasLearnedData } from '../services/aiProfileStore';
+import { setLearningEnabled } from '../services/suggestionEngine';
 import {
   loadPronunciations, getPronunciations, setPronunciation, removePronunciation,
 } from '../services/pronunciationStore';
@@ -507,7 +508,7 @@ export default function SettingsScreen() {
         <View style={{ flex: 1 }}>
           <Text style={[styles.label, { color: palette.text, marginTop: 0 }]}>Online suggestions</Text>
           <Text style={[styles.helperText, { color: palette.textSecondary }]}>
-            Sends your current sentence and recent phrases (never your name or email) to our secure server to generate better phrase suggestions. Turn off to keep all communication on-device.
+            When on, your draft and recent phrases can be sent to our server, including any names or private details you type. Leave off for local suggestions.
           </Text>
         </View>
         <Switch
@@ -530,7 +531,7 @@ export default function SettingsScreen() {
                   text: 'Reset',
                   style: 'destructive',
                   onPress: () => {
-                    Promise.all([resetAIProfile(), resetLearning()])
+                    deleteLearnedData()
                       .then(() => {
                         setLearnedData(false);
                         Alert.alert('Done', 'AI personalisation data has been reset.');

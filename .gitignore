@@ -52,6 +52,9 @@ google-play-service-account.json
 play-service-account.json
 *service-account*.json
 
+/.playwright-cli/
+/web-build/
+
 # typescript
 *.tsbuildinfo
 ai-powered-aac-app.zip

@@ -65,7 +65,7 @@ export async function callAIBackend(endpoint, body, timeoutMs = 10000, label = '
     if (error.name === 'AbortError') {
       console.warn(`[aiBackend] ${label} timed out after ${timeoutMs}ms`);
     } else {
-      console.warn(`[aiBackend] ${label} failed:`, error.message);
+      console.warn(`[aiBackend] ${label} failed`);
     }
     return null;
   } finally {

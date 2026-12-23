@@ -1,5 +1,7 @@
 // Tests for the shared authenticated AI backend client.
 
+import { callAIBackend, ENDPOINTS } from '../services/aiBackend';
+
 const mockGetIdToken = jest.fn();
 jest.mock('firebase/auth', () => ({ signInAnonymously: jest.fn() }));
 jest.mock('../../firebaseConfig', () => ({
@@ -9,8 +11,6 @@ jest.mock('../../firebaseConfig', () => ({
     },
   },
 }));
-
-import { callAIBackend, ENDPOINTS } from '../services/aiBackend';
 
 beforeEach(() => {
   jest.clearAllMocks();

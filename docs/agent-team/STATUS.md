@@ -276,3 +276,13 @@ reads when that permission is absent; Voice's NetworkContext uses only
 now blocked in Expo config. Rebuild/actual manifest verification remains
 required; the refused APK was not delivered. A native negative signing-guard
 check was added to the runner. No device checks or production actions occurred.
+
+## Release candidate · 2026-12-23
+
+Use the project voice-release skill for restart checks. Candidate branches are codex/voice-rc in the mobile and dashboard repositories. The branches integrate the team run, visual communication, brand, release safeguards, keyboard and scan stack, emulator tests and per-account logs. See docs/release/rc-pack.md for release decisions, docs/design/communication-review.md for AAC research and docs/ai/prediction-evaluation.md for synthetic benchmarks.
+
+Local integrated checks before native verification passed 1,024 app tests, 24 Firebase emulator tests, 47 dashboard tests and the dashboard retirement test. Browser checks used an isolated synthetic demo. The guest web client needs an initial successful visit to cache the shell. Check the CI results and private handover for the exact candidate and any subsequent corrections. Production remains on hold.
+
+### DATA CONTRACT CHANGES — REVIEW BEFORE DEPLOY
+
+See docs/DATA-CONTRACT.md. Shared rules belong to this repository. Personal vocabulary is local in this candidate. Review earlier cloud copies and old-client compatibility before deploying. Never deploy the demo overlay. Verify the hosted dashboard, backend function inventory and sign-in flow independently of the guest web client.

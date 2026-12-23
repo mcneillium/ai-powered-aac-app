@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: voice-test-apk-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-test-apk:
@@ -198,3 +198,78 @@ jobs:
           rm -rf "$LOCALAPPDATA/VoiceTest"
           # The identity script writes the temporary key passwords into generated Gradle.
           rm -f android/app/build.gradle
+
+  native-smoke:
+    needs: build-test-apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 24
+            image: default
+            ram: 1536
+          - api: 36
+            image: google_apis
+            ram: 3072
+    env:
+      SERIAL: emulator-5554
+      RUN: api-${{ matrix.api }}
+      SYSTEM_IMAGE: system-images;android-${{ matrix.api }};${{ matrix.image }};x86_64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Voice-Visual-Test-${{ github.sha }}
+          path: test-apk
+      - name: Check candidate and install official emulator image
+        run: |
+          set -euo pipefail
+          (cd test-apk && sha256sum -c SHA256SUMS.txt)
+          test -c /dev/kvm
+          if ! test -w /dev/kvm; then
+            command -v setfacl >/dev/null || sudo apt-get install -y acl
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          sdkmanager 'platform-tools' 'emulator' 'build-tools;36.0.0' "$SYSTEM_IMAGE"
+          echo no | avdmanager create avd -n voice_ci -k "$SYSTEM_IMAGE" --device pixel
+          emulator -accel-check
+      - name: Exercise synthetic offline communication
+        env:
+          VOICE_RUNNER: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          apk="test-apk/Voice-Visual-Test-${GITHUB_SHA:0:12}.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging"
+          PKG=$(awk -F"'" '/^package: name=/{print $2}' "$RUNNER_TEMP/badging")
+          [[ "$PKG" =~ ^com\.elpabloawakens\.aipoweredaacapp\.prtest${GITHUB_SHA:0:12}r${GITHUB_RUN_ID}a[0-9]+$ ]]
+          export PKG
+          mkdir -p "native-ui-evidence/$RUN"
+          cp test-apk/SHA256SUMS.txt "native-ui-evidence/$RUN/"
+          adb start-server
+          emulator @voice_ci -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -accel on \
+            -gpu swiftshader -memory ${{ matrix.ram }} -cores 2 > "$RUNNER_TEMP/voice-avd.log" 2>&1 &
+          pid=$!
+          trap 'adb -s "$SERIAL" emu kill || true' EXIT
+          for attempt in {1..150}; do
+            kill -0 "$pid" || { tail -40 "$RUNNER_TEMP/voice-avd.log"; exit 1; }
+            if [[ "$(adb -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$(adb -s "$SERIAL" shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb -s "$SERIAL" shell input keyevent 82
+          adb -s "$SERIAL" install "$apk"
+          node scripts/native-ui/rc-smoke.js
+      - name: Preserve UI evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Voice-native-${{ matrix.api }}-${{ github.sha }}
+          path: native-ui-evidence/
+          retention-days: 14
+          if-no-files-found: warn

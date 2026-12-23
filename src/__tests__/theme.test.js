@@ -31,7 +31,7 @@ describe('theme', () => {
       'primary', 'danger', 'info', 'success', 'warning',
       'inputBg', 'inputBorder', 'chipBg', 'overlay',
     ];
-    Object.entries(palettes).forEach(([name, palette]) => {
+    Object.entries(palettes).forEach(([, palette]) => {
       requiredKeys.forEach(key => {
         expect(palette[key]).toBeDefined();
       });

@@ -6,6 +6,6 @@ module.exports = {
   rootDir: __dirname,
   testMatch: ['<rootDir>/**/*.emulator.js'],
   testEnvironment: 'node',
-  transform: {},
+  transform: { '^.+[.]js$': ['babel-jest', { babelrc: false, configFile: false, plugins: ['@babel/plugin-transform-modules-commonjs'] }] },
   testTimeout: 30000,
 };

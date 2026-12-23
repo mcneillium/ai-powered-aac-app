@@ -47,7 +47,7 @@ export function useOverlayScan(active, items) {
   useEffect(() => {
     if (!active || !taken.current) return;
     setScanItems(itemsRef.current);
-    if (!getScanState().isRunning) startScan();
+    if (!getScanState().isRunning || getScanState().currentIndex < 0) startScan();
   }, [active, idKey]);
 
   return focusedId;

@@ -55,7 +55,7 @@ export { defaultSettings };
 // differ between devices and platforms, and the compact layout depends on
 // this device's screen. (Keeping them local also means a reset to "default"
 // (null), which the Realtime Database stores as a missing key, is not lost.)
-export const LOCAL_ONLY_KEYS = ['speechVoice', 'resumeDraft', 'compactLayout', 'boardLayoutSource', 'learningCarriedOver', 'personalLearning', 'aiPersonalisationEnabled', 'cloudSuggestionsEnabled'];
+export const LOCAL_ONLY_KEYS = ['speechVoice', 'resumeDraft', 'editLock', 'speakWordsOnTap', 'compactLayout', 'boardLayoutSource', 'learningCarriedOver', 'personalLearning', 'aiPersonalisationEnabled', 'cloudSuggestionsEnabled'];
 
 /** The settings object as written to the cloud. Exported for tests. */
 export function toCloudSettings(settings) {
@@ -98,6 +98,12 @@ export function mergeRemoteSettings(local, remote) {
   const merged = { ...local };
   for (const [key, value] of Object.entries(remote)) {
     if (LOCAL_ONLY_KEYS.includes(key)) continue;
+    if (!Object.prototype.hasOwnProperty.call(defaultSettings, key)) continue;
+    // Only a fresh install can adopt an account's board, and only once.
+    if (['boardLayout', 'gridSize', 'controlsPosition'].includes(key) && local.boardLayoutSource !== 'new-install') continue;
+    if (key === 'gridSize' && ![2, 3, 4, 5].includes(value)) continue;
+    if (key === 'boardLayout' && !['studio', 'classic'].includes(value)) continue;
+    if (key === 'controlsPosition' && !['top', 'bottom'].includes(value)) continue;
     if (value === null || value === undefined) continue;
     if (key === 'modeProfiles' && typeof value === 'object') {
       // Merge each mode's settings rather than replacing the whole set.
@@ -113,6 +119,9 @@ export function mergeRemoteSettings(local, remote) {
   // An account with synced settings but no board choice belongs to someone
   // who used Voice before Voice 2: keep the familiar board on this device
   // unless they already chose here.
+  if (['studio', 'classic'].includes(remote.boardLayout) && local.boardLayoutSource === 'new-install') {
+    merged.boardLayoutSource = 'existing-account';
+  }
   if (!remote.boardLayout && local.boardLayoutSource === 'new-install' && Object.keys(remote).length > 0) {
     merged.boardLayout = 'classic';
     merged.boardLayoutSource = 'existing-account';
@@ -268,7 +277,7 @@ export function SettingsProvider({ children }) {
     const previous = latestSettings.current;
     const newSettings = routeSettingsUpdate(previous, updates);
     // An explicit board choice is final: cloud migration never overrides it.
-    if (updates.boardLayout) newSettings.boardLayoutSource = 'chosen';
+    if (updates.boardLayout || updates.gridSize || updates.controlsPosition) newSettings.boardLayoutSource = 'chosen';
     const changed = {};
     Object.keys(newSettings).forEach((k) => {
       if (newSettings[k] !== previous[k]) changed[k] = newSettings[k];

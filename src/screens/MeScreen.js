@@ -24,7 +24,7 @@ export default function MeScreen() {
   const confirmDeleteLocal = () => {
     Alert.alert(
       'Delete my words and messages?',
-      'Removes from this phone: spoken history, favourites, your own words and their photos, photo scenes, saved message drafts, temporary exports, pronunciations and everything Voice has learned. Your settings stay. If you are signed in, your own words are kept in your account and sync back to this phone.',
+      'Removes from this phone: spoken history, favourites, your own words and their photos, photo scenes, saved message drafts, temporary exports, pronunciations and everything Voice has learned. Your settings stay. Earlier cloud copies are unaffected. Export any words you want to keep first.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -33,7 +33,7 @@ export default function MeScreen() {
           onPress: async () => {
             try {
               await deleteLocalPersonalData();
-              Alert.alert('Deleted', account ? 'Your messages and learning were removed from this phone. Your own words sync back from your account.' : 'Your words and messages were removed from this phone.');
+              Alert.alert('Deleted', account ? 'Your messages and learning were removed from this phone. Existing cloud copies are unaffected.' : 'Your words and messages were removed from this phone.');
             } catch {
               Alert.alert('Deletion incomplete', 'Some personal data could not be removed. Please try again.');
             }
@@ -49,7 +49,7 @@ export default function MeScreen() {
         <Text style={[type.title, { color: c.ink }]}>{account ? (account.email || 'Signed in') : 'Using Voice without an account'}</Text>
         <Text style={[type.body, { color: c.inkSoft, marginTop: 4, marginBottom: space.sm }]}>
           {account
-            ? 'Presentation settings and your own words sync to your account. Learning and online-suggestion choices apply only on this device. Photos and learning stay on this phone, apart from the phone\'s own backup if it is turned on.'
+            ? 'Presentation settings can sync. Personal words stay on this device and are shared by people using this installation. Learning and online-suggestion choices apply only on this device. Photos and learning stay on this phone, apart from the phone\'s own backup if it is turned on.'
             : 'Everything works on this phone. An account is only needed to sync between devices.'}
         </Text>
         {!cloud ? (

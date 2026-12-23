@@ -65,7 +65,11 @@ jobs:
               print(filename, 'safe-circle radius:', round(radius, 2))
           for filename, size in [('assets/icon.png', (1024,1024)), ('assets/branding/logo/icon-512.png', (512,512)), ('assets/favicon.png', (48,48)), ('assets/branding/google-play/feature-graphic/feature-graphic-1024x500.png', (1024,500))]:
               image = Image.open(filename)
-              assert image.size == size and image.mode == 'RGB', filename
+              is_play_icon = filename.endswith('icon-512.png')
+              assert image.size == size and image.mode == ('RGBA' if is_play_icon else 'RGB'), filename
+              if is_play_icon:
+                  assert image.getchannel('A').getextrema() == (255, 255), filename
+                  assert image.format == 'PNG' and Path(filename).stat().st_size <= 1024 * 1024, filename
               assert 'Nunito' in image.info['Copyright'] and 'Lucide' in image.info['Copyright']
           print('SVG closure, dimensions, opacity, metadata and adaptive safety passed.')
           PY

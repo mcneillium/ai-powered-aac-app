@@ -199,14 +199,15 @@ function startChunks(gen, chunks, from, options, voice, allowRetry) {
   // No onStart within the timeout. With a chosen voice this is most likely the
   // voice failing silently (iOS rejects unknown voices without an error
   // event), so retry with the default voice first. Otherwise the engine is
-  // missing or has no voice data. Speech is not cancelled here: a slow engine
-  // that starts late recovers the speaking state in onStart.
+  // missing or has no voice data. Cancel the queue before reporting failure.
+  // If the platform still signals a late start, retain Stop until it settles.
   startTimer = setTimeout(() => {
     if (gen !== generation || started) return;
     if (allowRetry && voice) {
       retryWithDefaultVoice(from);
       return;
     }
+    nativeStop();
     setIdle();
     emitStatus({ error: 'unavailable' });
   }, START_TIMEOUT_MS);
@@ -229,6 +230,7 @@ function startChunks(gen, chunks, from, options, voice, allowRetry) {
         if (!isSpeaking || lastStatus.error) {
           isSpeaking = true;
           emitStatus({ speaking: true, error: null });
+          options.onLateStart?.();
         }
       },
       onDone: () => {
@@ -357,7 +359,7 @@ export async function getAvailableVoices() {
     cachedVoices = voices;
     return voices;
   } catch (e) {
-    console.warn('Failed to get available voices:', e);
+    console.warn('Voice list unavailable');
     lastEmptyFetch = Date.now();
     return [];
   }

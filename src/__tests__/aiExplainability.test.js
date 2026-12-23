@@ -1,6 +1,6 @@
 // Tests for AI explainability, source tracking, and vocabulary gap analysis
 import {
-  loadAIProfile, resetAIProfile, recordWordSelection,
+  resetAIProfile, recordWordSelection,
   scoreWithExplanation, recordSuggestionAccepted, recordSourceShown,
   getSourceAcceptanceRates, getVocabularyGapInsights, recordFailedSearch,
   recordSentenceSpoken,

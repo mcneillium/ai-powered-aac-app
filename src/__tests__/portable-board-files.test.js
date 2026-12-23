@@ -26,7 +26,7 @@ jest.mock('expo-print', () => ({ printToFileAsync: jest.fn(async () => ({ uri: '
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
 const board = { format: PORTABLE_FORMAT, version: 1, personalWords: [{ word: 'special cup', category: 'noun' }] };
 beforeEach(async () => { mockItems = []; auth.currentUser = null; jest.clearAllMocks(); await AsyncStorage.clear(); });
-test('signed-in import requires explicit sync consent before any write', async () => {
+test('signed-in import requires explicit device sharing consent before any write', async () => {
   auth.currentUser = { uid: 'test', isAnonymous: false };
   await expect(applyPortableImport(board)).rejects.toThrow('Confirm');
   expect(addCustomVocabItem).not.toHaveBeenCalled();

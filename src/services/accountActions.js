@@ -7,14 +7,17 @@ import { Alert } from 'react-native';
 import { signOut, deleteUser } from 'firebase/auth';
 import { ref, remove } from 'firebase/database';
 import { auth as cloudAuth, db as cloudDb } from '../../firebaseConfig';
-import { deleteLocalPersonalData } from './localData';
+import { deleteLocalPersonalData, resetBoardSession } from './localData';
 import { beginAccountDeletion } from './accountDeletionBarrier';
 
 let deletionInProgress = false;
 
 export async function logOut() {
   try {
-    if (cloudAuth) await signOut(cloudAuth);
+    if (cloudAuth) {
+      await signOut(cloudAuth);
+      resetBoardSession();
+    }
   } catch (e) {
     Alert.alert('Error', 'Could not log out. Please try again.');
   }
@@ -44,6 +47,7 @@ export function confirmDeleteAccount() {
             const results = await Promise.allSettled([
               'users', 'userSettings', 'userLogs', 'userSync',
               'customVocab', 'vocabRequests', 'feedback',
+              ...(cloudDb.app?.options?.projectId === 'demo-voice-rules' ? ['boardSupport'] : []),
             ].map(path => Promise.resolve().then(() => remove(ref(cloudDb, `${path}/${uid}`)))));
             if (results.some(result => result.status === 'rejected')) {
               throw new Error('Account data removal was incomplete.');
@@ -55,7 +59,7 @@ export function confirmDeleteAccount() {
 
             // Delete auth account
             await deleteUser(currentUser);
-            Alert.alert('Account Deleted', 'Your account and all associated data have been permanently deleted.');
+            Alert.alert('Account Deleted', 'Your sign-in account, synced Voice records and local Voice data have been removed. Copies you shared are separate.');
           } catch (error) {
             if (error.code === 'auth/requires-recent-login') {
               Alert.alert(

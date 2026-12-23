@@ -16,6 +16,9 @@ const SAVE_INTERVAL = 10; // Save every N updates
 
 let profile = null;
 let updatesSinceLastSave = 0;
+let resetEpoch = 0;
+let writes = Promise.resolve();
+let resetting = 0;
 
 /**
  * Default profile structure
@@ -63,10 +66,12 @@ function createDefaultProfile() {
  * Load or create the AI profile from AsyncStorage.
  */
 export async function loadAIProfile() {
+  if (resetting) return profile;
   const generation = accountDataGeneration();
+  const epoch = resetEpoch;
   try {
     const stored = await AsyncStorage.getItem(PROFILE_KEY);
-    if (generation !== accountDataGeneration()) return profile || createDefaultProfile();
+    if (epoch !== resetEpoch || generation !== accountDataGeneration()) return profile || createDefaultProfile();
     if (stored) {
       profile = JSON.parse(stored);
       // Migrate if needed
@@ -78,7 +83,8 @@ export async function loadAIProfile() {
     }
     return profile;
   } catch (error) {
-    console.warn('Error loading AI profile:', error);
+    if (epoch !== resetEpoch) return profile;
+    console.warn('Could not load AI profile.');
     profile = createDefaultProfile();
     return profile;
   }
@@ -87,13 +93,18 @@ export async function loadAIProfile() {
 /**
  * Save the current profile to AsyncStorage.
  */
-async function saveProfile() {
-  if (!profile || isAccountDeletionPaused()) return;
+async function saveProfile(strict = false) {
+  if (!profile || isAccountDeletionPaused() || (resetting && !strict)) return;
+  profile.updatedAt = Date.now();
+  const value = JSON.stringify(profile);
+  // A delayed background flush must finish before the explicit reset.
+  const write = writes.then(() => AsyncStorage.setItem(PROFILE_KEY, value));
+  writes = write.catch(() => {});
   try {
-    profile.updatedAt = Date.now();
-    await trackAccountDataOperation(AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(profile)));
+    await trackAccountDataOperation(write);
   } catch (error) {
-    console.warn('Error saving AI profile:', error);
+    if (strict) throw error;
+    console.warn('Could not save AI profile.');
   }
 }
 
@@ -120,11 +131,18 @@ export async function flushAIProfile() {
  * Clears all learned data while preserving the session count.
  */
 export async function resetAIProfile() {
+  resetEpoch++;
+  resetting++;
+  updatesSinceLastSave = 0;
   const sessions = profile?.totalSessions || 0;
   profile = createDefaultProfile();
   profile.totalSessions = sessions; // preserve session count for analytics
-  await saveProfile();
-  return profile;
+  try {
+    await saveProfile(true);
+    return profile;
+  } finally {
+    resetting--;
+  }
 }
 
 /**
@@ -144,8 +162,9 @@ export function hasLearnedData() {
 export async function recordWordSelection(word, contextWords = [], wasSuggestion = false) {
   if (isAccountDeletionPaused()) return;
   const generation = accountDataGeneration();
+  const epoch = resetEpoch;
   if (!profile) await loadAIProfile();
-  if (isAccountDeletionPaused() || generation !== accountDataGeneration()) return;
+  if (isAccountDeletionPaused() || epoch !== resetEpoch || generation !== accountDataGeneration()) return;
   if (!word) return;
 
   const w = word.toLowerCase().trim();
@@ -192,8 +211,9 @@ export async function recordWordSelection(word, contextWords = [], wasSuggestion
 export async function recordSentenceSpoken(words) {
   if (isAccountDeletionPaused()) return;
   const generation = accountDataGeneration();
+  const epoch = resetEpoch;
   if (!profile) await loadAIProfile();
-  if (isAccountDeletionPaused() || generation !== accountDataGeneration()) return;
+  if (isAccountDeletionPaused() || epoch !== resetEpoch || generation !== accountDataGeneration()) return;
   if (!words || words.length === 0) return;
 
   profile.totalSentencesSpoken++;
@@ -214,8 +234,9 @@ export async function recordSentenceSpoken(words) {
 export async function recordFailedSearch(searchTerm) {
   if (isAccountDeletionPaused()) return;
   const generation = accountDataGeneration();
+  const epoch = resetEpoch;
   if (!profile) await loadAIProfile();
-  if (isAccountDeletionPaused() || generation !== accountDataGeneration()) return;
+  if (isAccountDeletionPaused() || epoch !== resetEpoch || generation !== accountDataGeneration()) return;
   if (!searchTerm) return;
 
   const term = searchTerm.toLowerCase().trim();
@@ -230,8 +251,9 @@ export async function recordFailedSearch(searchTerm) {
 export async function recordSuggestionsShown(count) {
   if (isAccountDeletionPaused()) return;
   const generation = accountDataGeneration();
+  const epoch = resetEpoch;
   if (!profile) await loadAIProfile();
-  if (isAccountDeletionPaused() || generation !== accountDataGeneration()) return;
+  if (isAccountDeletionPaused() || epoch !== resetEpoch || generation !== accountDataGeneration()) return;
   profile.suggestionsShown += count;
   // Don't save on every show - too frequent
 }
@@ -242,8 +264,9 @@ export async function recordSuggestionsShown(count) {
 export async function recordSessionStart() {
   if (isAccountDeletionPaused()) return;
   const generation = accountDataGeneration();
+  const epoch = resetEpoch;
   if (!profile) await loadAIProfile();
-  if (isAccountDeletionPaused() || generation !== accountDataGeneration()) return;
+  if (isAccountDeletionPaused() || epoch !== resetEpoch || generation !== accountDataGeneration()) return;
   profile.totalSessions++;
   await maybeSave();
 }
@@ -349,8 +372,9 @@ export function scoreByFrequencyAndRecency(candidates) {
 export async function recordSuggestionAccepted(source) {
   if (isAccountDeletionPaused()) return;
   const generation = accountDataGeneration();
+  const epoch = resetEpoch;
   if (!profile) await loadAIProfile();
-  if (isAccountDeletionPaused() || generation !== accountDataGeneration()) return;
+  if (isAccountDeletionPaused() || epoch !== resetEpoch || generation !== accountDataGeneration()) return;
   if (!profile.suggestionsBySource) {
     profile.suggestionsBySource = {
       bigram: { shown: 0, accepted: 0 },

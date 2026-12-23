@@ -42,8 +42,10 @@ jobs:
           EXPO_PUBLIC_FIREBASE_APP_ID: test
           EXPO_PUBLIC_GOOGLE_CLOUD_VISION_API_KEY: test
 
-      # The app ships for Android/iOS only (react-native-web is not a
-      # dependency), so the build check bundles the Android target.
+      - name: Export the offline guest web board
+        run: npm run export:web
+      - name: Check types
+        run: npx tsc --noEmit
       - name: Export Android bundle (build check)
         run: npx expo export --platform android
         env:

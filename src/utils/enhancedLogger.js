@@ -39,6 +39,14 @@ function pickAllowedLogFields(source) {
   return picked;
 }
 
+// Only the two operational events actually produced by LoginScreen can
+// leave this device. Do not replay free-form legacy metadata or error text.
+function cloudEvent(entry, uid) {
+  if (!uid || entry?.carerId !== uid || !Number.isFinite(entry.timestamp) ||
+      !['User logged in', 'Login error'].includes(entry.action)) return null;
+  return { action: entry.action, timestamp: entry.timestamp, carerId: uid };
+}
+
 // A write the database rules reject will be rejected identically on every
 // retry. Left in the queue it becomes a poison pill: syncLogsToFirebase only
 // clears AsyncStorage once the whole batch resolves, so one such entry blocks
@@ -213,8 +221,8 @@ async function runLogEvent(action, metadata, level) {
     };
     
     if (!canContinue(generation)) return null;
-    // Add to in-memory queue
-    logQueue.push(logEntry);
+    const event = cloudEvent(logEntry, currentUser?.uid);
+    if (!event || currentUser.isAnonymous || currentUser !== auth.currentUser) return logEntry;
     
     // Try to add log immediately to Firebase if online.
     // Anonymous (guest) sessions never sync logs — guest data stays local.
@@ -222,18 +230,20 @@ async function runLogEvent(action, metadata, level) {
       try {
         const logsRef = ref(db, `userLogs/${currentUser.uid}`);
         await push(logsRef, {
-          ...logEntry,
+          ...event,
           serverTimestamp: serverTimestamp()
         });
         
         // Successfully logged to Firebase, no need to queue
         return logEntry;
       } catch (firebaseError) {
-        console.log('Failed to log directly to Firebase, queueing for later:', firebaseError.message);
+        console.log('Failed to log directly to Firebase, queueing for later.');
         // Continue to process the queue and store locally
       }
     }
     
+    if (!canContinue(generation) || currentUser !== auth.currentUser) return logEntry;
+    logQueue.push(event);
     // Process the queue (store in AsyncStorage)
     processLogQueue().catch(err => 
       console.error('Error in processLogQueue:', err)
@@ -294,6 +304,7 @@ async function runSyncLogsToFirebase() {
       return false;
     }
     
+    const user = auth.currentUser;
     // Check network status before attempting sync
     const networkState = await NetInfo.fetch();
     if (!networkState.isConnected || !networkState.isInternetReachable) {
@@ -308,8 +319,11 @@ async function runSyncLogsToFirebase() {
       return true;
     }
     
-    if (!canContinue(generation)) return false;
-    const storedLogs = JSON.parse(storedLogsString);
+    if (!canContinue(generation) || user !== auth.currentUser) return false;
+    // Discard unowned, guest and other-account diagnostics on account changes.
+    const raw = JSON.parse(storedLogsString);
+    const storedLogs = raw.map(log => cloudEvent(log, user.uid)).filter(Boolean);
+    if (raw.length && !storedLogs.length) await AsyncStorage.setItem('userInteractionLog', '[]');
     if (storedLogs.length === 0) {
       return true;
     }
@@ -344,11 +358,7 @@ async function runSyncLogsToFirebase() {
       } else if (isPermissionError(result.reason)) {
         // Unsyncable by construction — drop it rather than block the queue.
         rejectedCount += 1;
-        console.warn(
-          'Log entry rejected by database rules, dropping it:',
-          storedLogs[index] && storedLogs[index].action,
-          result.reason && result.reason.message
-        );
+        console.warn('Log entry rejected by database rules, dropping it.');
       } else {
         retryable.push(storedLogs[index]);
       }
@@ -371,7 +381,7 @@ async function runSyncLogsToFirebase() {
     // landed — a summary claiming a sync that wrote nothing is worse than none.
     // `count` keeps its field name and type; it now reports entries actually
     // written rather than entries attempted.
-    if (syncedCount > 0 && canContinue(generation)) {
+    if (syncedCount > 0 && canContinue(generation) && user === auth.currentUser) {
       const syncLogRef = push(ref(db, `userLogs/${auth.currentUser.uid}`));
       await set(syncLogRef, {
         action: 'logs_synced',
@@ -411,6 +421,7 @@ export async function getLocalLogs(limit = 100, level = 'info') {
     
     // Filter by level and limit the results
     return storedLogs
+      .filter(log => cloudAuth?.currentUser && !cloudAuth.currentUser.isAnonymous && log?.carerId === cloudAuth.currentUser.uid)
       .filter(log => LOG_LEVELS[log.level || 'INFO'] >= levelValue)
       .sort((a, b) => b.timestamp - a.timestamp)
       .slice(0, limit);

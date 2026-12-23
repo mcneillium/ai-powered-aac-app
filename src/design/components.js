@@ -275,7 +275,7 @@ export function SuggestionChip({ word, reason, onPress, onLongPress, focused, ma
 }
 
 /** Bottom sheet with a title and an always-visible Close button. */
-export function Sheet({ visible, onClose, title, subtitle, children, scroll = true, footer, closeFocused = false, scanning = false }) {
+export function Sheet({ bodyRef, visible, onClose, title, subtitle, children, scroll = true, footer, closeFocused = false, scanning = false }) {
   const { c, r } = usePaper();
   const insets = useSafeAreaInsets();
   const Body = scroll ? ScrollView : View;
@@ -294,7 +294,7 @@ export function Sheet({ visible, onClose, title, subtitle, children, scroll = tr
             </View>
             <ActionButton icon="close" a11yLabel={`Close ${title}`} onPress={onClose} size={touch.min} focused={closeFocused} />
           </View>
-          <Body style={scroll ? { flexGrow: 0 } : { flex: 0 }} contentContainerStyle={scroll ? { paddingBottom: space.md } : undefined}>
+          <Body ref={bodyRef} style={scroll ? { flexGrow: 0 } : { flex: 0 }} contentContainerStyle={scroll ? { paddingBottom: space.md } : undefined}>
             {children}
           </Body>
           {footer}

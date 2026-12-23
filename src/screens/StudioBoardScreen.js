@@ -74,10 +74,11 @@ export default function StudioBoardScreen() {
   const p = usePaper();
   const { c, r, mode, scale } = p;
   const insets = useSafeAreaInsets();
-  const { width, fontScale } = useWindowDimensions();
-  const wide = width >= 720;
+  const { width, height, fontScale } = useWindowDimensions();
+  const wide = width >= 720 || (width >= 600 && width > height);
+  const paneWidth = wide ? Math.min(420, Math.max(320, width * 0.4)) : 0;
   // Narrow phones: smaller secondary controls so "Speak" is never truncated.
-  const narrow = width < 360;
+  const narrow = (paneWidth || width) < 360;
   const ctl = narrow ? touch.min : touch.action;
 
   // Speak becomes Stop only while the whole message is being spoken (not
@@ -119,13 +120,24 @@ export default function StudioBoardScreen() {
   // text size), never on the mode or picture style, so switching Child/Adult
   // or pictures never moves a word.
   const baseColumns = settings.gridSize || 3;
-  const paneWidth = wide ? Math.min(420, width * 0.4) : 0;
   const gridWidth = width - paneWidth;
-  const columns = wide ? Math.max(baseColumns, Math.floor(gridWidth / 150)) : baseColumns;
+  const columns = baseColumns;
+  const tileHeight = Math.round(TILE_HEIGHT * Math.min(scale, 1.5));
+  const suggestionsRef = useRef(null);
+  useEffect(() => {
+    if (!scanActive || b.scanFocusIndex < 0 || sheet) return;
+    const index = b.scanFocusIndex;
+    const count = currentPage.buttons.length;
+    if (index < count) {
+      // One row at a time, clear of the floating scan strip.
+      gridRef.current?.scrollToOffset?.({ offset: Math.floor(index / columns) * (tileHeight + 8), animated: false });
+    } else if (index - count < suggestions.length) {
+      suggestionsRef.current?.scrollToIndex?.({ index: index - count, viewPosition: 0.5, animated: false });
+    }
+  }, [b.scanFocusIndex, scanActive, currentPage, suggestions, columns, gridRef, sheet, tileHeight]);
   // Each tile's width (grid padding space.sm, tile margin 4 on each side),
   // so labels are fitted on the first render and do not jump on page open.
   const tileWidth = Math.max(0, Math.floor((gridWidth - 2 * space.sm) / columns) - 8);
-  const tileHeight = Math.round(TILE_HEIGHT * Math.min(scale, 1.5));
 
   const renderTile = useCallback(({ item }) => {
     const isNav = !!item.navigateTo;
@@ -276,6 +288,8 @@ export default function StudioBoardScreen() {
         <Text style={[type.body, { color: c.inkSoft }]} numberOfLines={1}>{t('suggestionsEmpty')}</Text>
       ) : (
         <FlatList
+          ref={suggestionsRef}
+          onScrollToIndexFailed={({ index, averageItemLength }) => suggestionsRef.current?.scrollToOffset({ offset: averageItemLength * index, animated: false })}
           data={suggestions}
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -340,19 +354,19 @@ export default function StudioBoardScreen() {
       {topBar}
       {wide ? (
         <View style={styles.wide}>
-          <View style={{ width: paneWidth }}>
+          <ScrollView style={{ width: paneWidth, flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ paddingBottom: scanActive ? scanHeight + space.md : space.md }}>
             {composer}
             <View style={{ paddingHorizontal: space.md }}>{pageRow}</View>
             {/* Tablets: recent messages one tap away in the spare column. */}
-            <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.lg }}>
+            <View style={{ paddingHorizontal: space.md, paddingBottom: space.lg }}>
               <Text style={[type.caption, { color: c.inkSoft, marginTop: space.sm }]} accessibilityRole="header">RECENT</Text>
               {history.length === 0 ? (
                 <Text style={[type.body, { color: c.inkSoft, marginTop: 4 }]}>Messages you speak appear here.</Text>
               ) : history.slice(0, 8).map((h, i) => (
                 <ListRow key={`${i}-${h.timestamp}`} icon="refresh" text={h.text} onPress={() => repeatFromHistory(h.text)} a11yLabel={`Repeat: ${h.text}`} />
               ))}
-            </ScrollView>
-          </View>
+            </View>
+          </ScrollView>
           <View style={{ flex: 1 }}>{grid}</View>
         </View>
       ) : controlsBottom ? (
@@ -419,6 +433,8 @@ export default function StudioBoardScreen() {
       />
       <SavedSheet
         visible={sheet === 'saved'} onClose={close}
+        lastSpoken={b.lastSpoken} speaking={speaking}
+        onRepeat={() => { b.repeatLast(); close(); }}
         favourites={favourites} history={history} hasWords={hasWords} isCurrentFavourite={isCurrentFavourite}
         onToggleCurrent={handleToggleFavourite} onFavourite={(f) => { speakFavourite(f); close(); }}
         onHistory={(h) => { repeatFromHistory(h); close(); }} onRemoveFavourite={confirmRemoveFavourite}
@@ -429,7 +445,7 @@ export default function StudioBoardScreen() {
         onAdd={(words) => addWords(words)}
         onAddAndSpeak={(words) => { setSpeakAfterAdd(true); addWords(words); }}
       />
-      <ShowMessage visible={sheet === 'show'} onClose={close} text={message} onSpeak={hasWords ? speakSentence : null} />
+      <ShowMessage visible={sheet === 'show'} onClose={close} text={message} speaking={speaking} onSpeak={hasWords ? speakOrStop : null} />
       <ModeSheet visible={sheet === 'mode'} onClose={close} />
       <MoreSheet
         visible={sheet === 'more'} onClose={close}

@@ -1,5 +1,5 @@
 // Tests for speech service
-import { speak, stop, getIsSpeaking, getAvailableVoices } from '../services/speechService';
+import { speak, stop, getAvailableVoices } from '../services/speechService';
 
 // Mock expo-speech
 jest.mock('expo-speech', () => ({

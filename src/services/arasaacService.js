@@ -29,7 +29,7 @@ export const searchPictograms = async (language, searchText) => {
       return null;
     }
   } catch (error) {
-    console.error('Error fetching pictograms:', error);
+    console.warn('Picture search unavailable');
     return null;
   }
 };
@@ -60,7 +60,7 @@ export const getPictogramDetails = async (language, id) => {
       return null;
     }
   } catch (error) {
-    console.error('Error fetching pictogram details:', error);
+    console.warn('Picture details unavailable');
     return null;
   }
 };

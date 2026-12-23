@@ -7,7 +7,6 @@ import {
   recordFailedSearch,
   getTopWords,
   getBigramPredictions,
-  getRepeatedPhrases,
   getFrequentFailedSearches,
   scoreByFrequencyAndRecency,
   getPrivacySafeSummary,

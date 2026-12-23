@@ -8,9 +8,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { auth } from '../../firebaseConfig';
 import { corePages } from '../data/coreVocabulary';
 import { symbolFor } from '../data/symbols';
-import { loadCustomVocab, getCustomVocab, addCustomVocabItem } from './customVocabStore';
+import { loadCustomVocab, getCustomVocab, addCustomVocabItem, reservedTileId } from './customVocabStore';
 import { loadTilePhotos, getTilePhoto, saveTilePhoto } from './tilePhotoStore';
-import { PORTABLE_FORMAT, MAX_FILE_BYTES, MAX_ITEMS, MAX_PHOTO_BASE64, safePhoto, parsePortableBoard, previewPortableImport, printableBoardHTML } from './portable-board-format';
+import { PORTABLE_FORMAT, MAX_FILE_BYTES, MAX_ITEMS, MAX_PHOTO_BASE64, portableTileId, safePhoto, parsePortableBoard, previewPortableImport, printableBoardHTML } from './portable-board-format';
 
 let busyImport = false;
 let importGeneration = 0;
@@ -31,7 +31,7 @@ function checkGeneration(generation) {
   if (generation !== importGeneration) throw new Error('Import cancelled because personal data is being cleared.');
 }
 const coreLabels = () => Object.values(corePages).flatMap((page) => page.buttons.map((button) => button.label));
-export function importWillSyncWords() { return !!(auth?.currentUser && !auth.currentUser.isAnonymous); }
+export function importWhileSignedIn() { return !!(auth?.currentUser && !auth.currentUser.isAnonymous); }
 function cacheFile(extension) {
   if (!FileSystem.cacheDirectory) throw new Error('File export is available in the installed mobile app.');
   return `${FileSystem.cacheDirectory}voice-vocabulary-${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`;
@@ -65,6 +65,7 @@ async function runCreatePortableBoard({ includePhotos = false, columns = 3 } = {
     checkGeneration(generation);
     checkAccountGeneration(accountGeneration);
     const entry = { word: item.word, category: item.category || 'misc' };
+    if (portableTileId(String(item.id))) entry.tileId = String(item.id);
     const uri = includePhotos ? getTilePhoto(item.id) : null;
     if (uri) {
       try {
@@ -138,12 +139,13 @@ export async function pickPortableBoard() {
 
 export async function previewImport(board) {
   await loadCustomVocab();
-  return previewPortableImport(board, getCustomVocab(), coreLabels());
+  await loadTilePhotos();
+  return previewPortableImport(board, getCustomVocab(), coreLabels(), reservedTileId);
 }
 
-async function runPortableImport(board, { allowAccountSync = false } = {}, generation) {
+async function runPortableImport(board, { confirmLocalImport = false } = {}, generation) {
   if (busyImport) throw new Error('An import is already running.');
-  if (importWillSyncWords() && !allowAccountSync) throw new Error('Confirm that imported word labels will sync to your signed-in account.');
+  if (importWhileSignedIn() && !confirmLocalImport) throw new Error('Confirm the local import while signed in.');
   busyImport = true;
   const added = [];
   const failedPhotos = [];
@@ -153,16 +155,15 @@ async function runPortableImport(board, { allowAccountSync = false } = {}, gener
     checkGeneration(generation);
     for (const item of preview.add) {
       checkGeneration(generation);
-      // The existing store uses millisecond IDs. Avoid collisions without
-      // modifying or replacing any existing item, even during fast imports.
-      while (getCustomVocab().some((word) => word.id === Date.now().toString())) await new Promise((resolve) => setTimeout(resolve, 2));
-      checkGeneration(generation);
-      if (importWillSyncWords() && !allowAccountSync) throw new Error('Account changed; please review the import again.');
-      const saved = await addCustomVocabItem(item.word, item.category, 'portable-import');
-      if (!saved) continue;
+      if (importWhileSignedIn() && !confirmLocalImport) throw new Error('Account changed; please review the import again.');
+      const saved = await addCustomVocabItem(item.word, item.category, 'portable-import', item.tileId);
+      if (!saved) {
+        preview.skipped.push({ word: item.word, reason: 'The board changed during import.' });
+        continue;
+      }
       added.push(item.word);
       checkGeneration(generation);
-      // Legacy store logs persistence failures; verify before claiming success.
+      // Read back the durable record before attaching the photo.
       const persisted = JSON.parse(await AsyncStorage.getItem('@aac_custom_vocab') || '[]');
       if (!persisted.some((word) => word.id === saved.id && word.word === saved.word)) throw new Error('A local save could not be verified. Stop and check device storage.');
       checkGeneration(generation);

@@ -104,3 +104,14 @@ test('recent-login failure keeps re-authentication instructions and a truthful p
   expect(deleteUser).toHaveBeenCalledWith(auth.currentUser);
   expect(alert).toHaveBeenLastCalledWith('Re-authentication Required', expect.stringContaining('log out and log back in'));
 });
+
+test('demo owner deletion removes outstanding board support before Auth', async () => {
+  db.app = { options: { projectId: 'demo-voice-rules' } };
+  try {
+    await startDelete();
+    expect(remove).toHaveBeenCalledWith('boardSupport/synthetic-delete-user');
+    expect(deleteUser).toHaveBeenCalledTimes(1);
+  } finally {
+    delete db.app;
+  }
+});

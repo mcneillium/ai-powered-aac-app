@@ -72,11 +72,9 @@ export async function savePersonalData(profileId, data) {
 /** Delete the profile's data and any backup kept from unreadable data. */
 export async function clearPersonalData(profileId) {
   const key = personalKey(profileId);
-  try {
-    await AsyncStorage.multiRemove([key, `${key}${CORRUPT_SUFFIX}`]);
-  } catch {
-    // Ignore — the in-memory layer is already empty
-  }
+  // Clearing memory is insufficient. The user must be able to retry if
+  // the persistent layer or its unreadable backup survives removal.
+  await AsyncStorage.multiRemove([key, `${key}${CORRUPT_SUFFIX}`]);
 }
 
 /**

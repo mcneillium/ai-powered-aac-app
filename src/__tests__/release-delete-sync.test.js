@@ -7,7 +7,7 @@ import { loadCustomVocab, addCustomVocabItem, refreshFromFirebase, getCustomVoca
 import { logEvent, syncLogsToFirebase } from '../utils/enhancedLogger';
 import { updateLastActivity } from '../utils/syncStatus';
 
-jest.mock('../../firebaseConfig', () => ({ auth: { currentUser: { uid: 'synthetic-sync-user', isAnonymous: false } }, db: {} }));
+jest.mock('../../firebaseConfig', () => ({ auth: { currentUser: { uid: 'synthetic-sync-user', isAnonymous: false } }, db: { app: { options: { projectId: "demo-voice-rules" } } } }));
 jest.mock('firebase/database', () => ({ ref: jest.fn((_db, path) => path), set: jest.fn(async () => {}), get: jest.fn(async () => ({ exists: () => false })), push: jest.fn(async () => {}), serverTimestamp: () => 'SERVER_TIMESTAMP' }));
 jest.mock('@react-native-community/netinfo', () => ({ addEventListener: jest.fn(), fetch: jest.fn(async () => ({ isConnected: true, isInternetReachable: true })) }));
 jest.mock('../services/tilePhotoStore', () => ({ getTilePhoto: () => null }));
@@ -58,7 +58,7 @@ test('a vocabulary read arriving during deletion cannot restore remote words loc
 test('deletion drains a direct log upload, drops its pending local queue and blocks new logs', async () => {
   const pending = deferred();
   push.mockReturnValueOnce(pending.promise);
-  const logging = logEvent('synthetic_action');
+  const logging = logEvent('User logged in');
   await flush();
   expect(push).toHaveBeenCalledTimes(1);
   let drained = false;
@@ -75,7 +75,7 @@ test('deletion drains a direct log upload, drops its pending local queue and blo
 });
 
 test('log sync awaiting connectivity cannot upload after deletion starts', async () => {
-  await AsyncStorage.setItem('userInteractionLog', JSON.stringify([{ action: 'synthetic_queued', timestamp: 1 }]));
+  await AsyncStorage.setItem('userInteractionLog', JSON.stringify([{ action: 'User logged in', carerId: auth.currentUser.uid, timestamp: 1 }]));
   const network = deferred();
   NetInfo.fetch.mockReturnValueOnce(network.promise);
   const syncing = syncLogsToFirebase();
