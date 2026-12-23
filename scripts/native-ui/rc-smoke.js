@@ -88,7 +88,12 @@ async function smoke() {
   await tap('Type with the keyboard');
   await requireNode('Type your message');
   const text = 'please wait while I finish my message and give me time to choose my own words before we start again';
-  sh('input text '+text.replaceAll(' ', '%s'));
+  for (const segment of text.match(/.{1,12}/g)) {
+    sh('input text '+segment.replaceAll(' ', '%s'));
+    await d.sleep(450);
+  }
+  const entry = await requireNode('Type your message');
+  if (entry.text !== text) throw new Error('Input not ready, typed length '+entry.text?.length);
   await d.sleep(800);
   const ime = sh('dumpsys input_method');
   if (/mInputShown=true|mIsInputViewShown=true|isInputViewShown=true/i.test(ime)) {

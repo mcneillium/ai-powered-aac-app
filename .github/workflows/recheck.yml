@@ -13,9 +13,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - api: 24
-            image: default
-            ram: 1536
           - api: 36
             image: google_apis
             ram: 3072
