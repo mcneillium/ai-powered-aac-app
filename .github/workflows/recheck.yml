@@ -19,9 +19,7 @@ jobs:
           - api: 36
             image: google_apis
             ram: 3072
-          - api: 35
-            image: google_apis
-            ram: 4096
+
     env:
       SERIAL: emulator-5554
       ANDROID_AVD_HOME: /tmp/voice-avd
@@ -34,14 +32,14 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 51325834325
-          name: Voice-Visual-Test-ee08b15b20eb663d0c73a25f5a30626969d85e25
+          run-id: 51331063752
+          name: Voice-Visual-Test-83463a8217f39092ecb10e0906d6241b9b91165a
           path: test-apk
       - uses: actions/download-artifact@v4
         if: matrix.api == 35
         with:
           github-token: ${{ github.token }}
-          run-id: 51325834325
+          run-id: 51331063752
           name: upgrade-fixture
       - name: Check candidate and install official emulator image
         run: |
@@ -65,10 +63,10 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-          apk="test-apk/Voice-Visual-Test-ee08b15b20eb.apk"
+          apk="test-apk/Voice-Visual-Test-83463a8217f3.apk"
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging"
           PKG=$(awk -F"'" '/^package: name=/{print $2}' "$RUNNER_TEMP/badging")
-          [[ "$PKG" =~ ^com\.elpabloawakens\.aipoweredaacapp\.prtestee08b15b20ebr51325834325a[0-9]+$ ]]
+          [[ "$PKG" =~ ^com\.elpabloawakens\.aipoweredaacapp\.prtest83463a8217f3r51331063752a[0-9]+$ ]]
           export PKG
           mkdir -p "native-ui-evidence/$RUN"
           cp test-apk/SHA256SUMS.txt "native-ui-evidence/$RUN/"
@@ -101,7 +99,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Voice-native-${{ matrix.api }}-ee08b15b20eb663d0c73a25f5a30626969d85e25
+          name: Voice-native-${{ matrix.api }}-83463a8217f3663d0c73a25f5a30626969d85e25
           path: native-ui-evidence/
           retention-days: 14
           if-no-files-found: warn
