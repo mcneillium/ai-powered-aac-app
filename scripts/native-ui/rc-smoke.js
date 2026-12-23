@@ -90,7 +90,14 @@ async function smoke() {
   const text = 'please wait while I finish my message and give me time to choose my own words before we start again';
   sh('input text '+text.replaceAll(' ', '%s'));
   await d.sleep(800);
+  const ime = sh('dumpsys input_method');
+  if (/mInputShown=true|mIsInputViewShown=true|isInputViewShown=true/i.test(ime)) {
+    sh('input keyevent KEYCODE_BACK');
+    await d.sleep(1000);
+  }
+  await capture('keyboard-dismissed', 'Add to message');
   await tap('Add to message');
+  if (await d.find('Add to message', {timeout: 900})) await tap('Add to message');
   await capture('typed-board', 'Message: '+text);
   const speak = 'Speak message: '+text;
   const target = await requireNode(speak);
