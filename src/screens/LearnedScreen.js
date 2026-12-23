@@ -48,7 +48,7 @@ export default function LearnedScreen() {
           Alert.alert('Deletion incomplete', 'Some learning may remain. Please try again.');
           return;
         }
-        updateSettings({ learningCarriedOver: false }); refresh(); } },
+        updateSettings({ learningCarriedOver: false, legacyLearningPending: false }); refresh(); } },
       ]
     );
   };

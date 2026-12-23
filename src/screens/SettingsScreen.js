@@ -16,7 +16,8 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
-import { Linking } from 'react-native';
+import { isFirebaseAvailable } from '../../firebaseConfig';
+import PrivacyNotice from '../components/PrivacyNotice';
 import { useNavigation } from '@react-navigation/native';
 import { useSettings } from '../contexts/SettingsContext';
 import { getPalette, brand } from '../theme';
@@ -493,7 +494,7 @@ export default function SettingsScreen() {
         <View style={{ flex: 1 }}>
           <Text style={[styles.label, { color: palette.text, marginTop: 0 }]}>Learn from my messages</Text>
           <Text style={[styles.helperText, { color: palette.textSecondary }]}>
-            {settings.learningCarriedOver && settings.personalLearning === true ? 'On because it was on in your earlier version of Voice. ' : 'Off until you turn it on. '}When on, Voice counts the words you use together in messages you speak, on this device, to improve suggestions. Taps you delete are never learned. This choice applies only on this device.
+            {settings.legacyLearningPending === true ? 'Learning is off. Turning it on also imports repeated phrases from this device’s older Voice data, which may include unsent words. Choose Reset AI Data below first to start fresh. ' : settings.learningCarriedOver && settings.personalLearning === true ? 'On because it was on in your earlier version of Voice. ' : settings.personalLearning === true ? 'Learning is on. ' : 'Off until you turn it on. '}When on, Voice counts the words you use together in messages you speak, on this device, to improve suggestions. New learning uses spoken messages only. This choice applies only on this device.
           </Text>
         </View>
         <Switch
@@ -512,13 +513,14 @@ export default function SettingsScreen() {
           </Text>
         </View>
         <Switch
+          disabled={!isFirebaseAvailable() && settings.cloudSuggestionsEnabled !== true}
           value={settings.cloudSuggestionsEnabled === true}
           onValueChange={(val) => updateSettings({ cloudSuggestionsEnabled: val })}
           accessibilityLabel="Toggle online AI suggestions"
         />
       </View>
 
-      {learnedData && (
+      {(learnedData || settings.legacyLearningPending === true) && (
         <TouchableOpacity
           style={[styles.testButton, { backgroundColor: palette.danger, marginTop: 8 }]}
           onPress={() => {
@@ -533,6 +535,7 @@ export default function SettingsScreen() {
                   onPress: () => {
                     deleteLearnedData()
                       .then(() => {
+                        updateSettings({ learningCarriedOver: false, legacyLearningPending: false });
                         setLearnedData(false);
                         Alert.alert('Done', 'AI personalisation data has been reset.');
                       })
@@ -578,14 +581,7 @@ export default function SettingsScreen() {
       <Text style={[styles.sectionTitle, { color: palette.text, borderBottomColor: palette.border }]}>
         About
       </Text>
-      <TouchableOpacity
-        onPress={() => Linking.openURL(brand.privacyPolicyUrl)}
-        accessibilityRole="link"
-        accessibilityLabel="Open privacy policy"
-        style={styles.linkRow}
-      >
-        <Text style={[styles.linkText, { color: palette.primary }]}>Privacy Policy</Text>
-      </TouchableOpacity>
+      <PrivacyNotice palette={palette} />
       <Text style={[styles.helperText, { color: palette.textSecondary, marginTop: 8 }]}>
         Pictograms' author: Sergio Palao. Origin: ARASAAC (https://arasaac.org). License: CC (BY-NC-SA). Owner: Government of Aragón (Spain).
       </Text>

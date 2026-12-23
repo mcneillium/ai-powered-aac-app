@@ -1,0 +1,32 @@
+import React from 'react';
+import TestRenderer, { act } from 'react-test-renderer';
+import { TouchableOpacity, Linking } from 'react-native';
+import PrivacyNotice from '../components/PrivacyNotice';
+import { isFirebaseAvailable } from '../../firebaseConfig';
+
+jest.mock('../../firebaseConfig', () => ({ isFirebaseAvailable: jest.fn() }));
+
+test.each([true, false])('privacy details are readable offline with cloud available = %s', async available => {
+  isFirebaseAvailable.mockReturnValue(available);
+  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  let tree;
+  try {
+    await act(async () => { tree = TestRenderer.create(<PrivacyNotice palette={{}} />); });
+    const button = () => tree.root.findByType(TouchableOpacity).props;
+    expect(button().accessibilityState.expanded).toBe(false);
+    await act(async () => button().onPress());
+    expect(button().accessibilityState.expanded).toBe(true);
+    const text = JSON.stringify(tree.toJSON());
+    expect(text).toContain('Delete my words and messages');
+    expect(text).toContain('ARASAAC');
+    expect(text).toContain('support@');
+    expect(text.includes('Accounts unavailable')).toBe(!available);
+    expect(text.includes('Optional online tools')).toBe(available);
+    await act(async () => button().onPress());
+    expect(JSON.stringify(tree.toJSON())).not.toContain('support@');
+    expect(open).not.toHaveBeenCalled();
+  } finally {
+    open.mockRestore();
+    await act(async () => tree?.unmount());
+  }
+});

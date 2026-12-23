@@ -75,10 +75,10 @@ test('when "Delete my words and messages" removes the keys, the old usage profil
   expect(inMemoryAtRemoval).not.toContain('zebedee');
 });
 
-test('carried-over learning is flagged so the UI can explain it, and the flag stays on this device', () => {
+test('legacy import is opt-in and stays on this device', () => {
   const { migrateLearning, LOCAL_ONLY_KEYS } = require('../contexts/SettingsContext');
-  expect(migrateLearning(null, true)).toEqual({ personalLearning: true, learningCarriedOver: true });
-  expect(LOCAL_ONLY_KEYS).toContain('learningCarriedOver');
+  expect(migrateLearning(null, true)).toEqual({ personalLearning: false, legacyLearningPending: true });
+  expect(LOCAL_ONLY_KEYS).toContain('legacyLearningPending');
 });
 
 test('explicit learning deletion rejects failed prediction removal, then removes every backup on retry', async () => {

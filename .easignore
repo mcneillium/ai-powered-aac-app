@@ -26,7 +26,10 @@ train_aac_model.py
 *.key
 *.mobileprovision
 *.pem
+.env
+.env.*
 .env*.local
+credentials.json
 google-play-service-account.json
 keystore.properties
 

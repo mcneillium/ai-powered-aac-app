@@ -105,7 +105,12 @@ export function getLearnedWords(limit = 60) {
 // would replace the edited layer and bring back what was just removed.
 const loaded = () => (initPromise || Promise.resolve());
 
+// Invalidate imports that are still reading storage when a user erases data.
+let revision = 0;
+export const learningRevision = () => revision;
+
 export async function forgetLearnedWord(word) {
+  revision++;
   await loaded();
   if (isAccountDeletionPaused()) return;
   try { await predictor.forgetLearnedWord(word); } catch { /* optional */ }
@@ -125,6 +130,7 @@ export async function undismissSuggestion(prev, word) {
 }
 
 export async function resetLearning() {
+  revision++;
   await loaded();
   if (predictor.resetPersonal) await predictor.resetPersonal();
   // Also when stored data could not be loaded (memory-only predictor).
@@ -137,9 +143,10 @@ export async function resetLearning() {
  * Only fills an empty personal layer, so it can never overwrite anything
  * learned by this version. Returns true when something was imported.
  */
-export async function importLegacyLearning(profile) {
+export async function importLegacyLearning(profile, current = () => true) {
+  const start = revision;
   await initPrediction();
-  if (isAccountDeletionPaused()) return false;
+  if (isAccountDeletionPaused() || revision !== start || !current()) return false;
   try {
     const s = predictor.getPersonalStats();
     if ((s.sentences || 0) > 0 || (s.words || 0) > 0) return false;

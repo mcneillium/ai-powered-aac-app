@@ -144,7 +144,7 @@ export default function StudioScreen() {
           Alert.alert('Deletion incomplete', 'Some learning may remain. Please try again.');
           return;
         }
-        updateSettings({ learningCarriedOver: false }); setStats(getLearningStats()); } },
+        updateSettings({ learningCarriedOver: false, legacyLearningPending: false }); setStats(getLearningStats()); } },
     ]);
   };
 
@@ -285,7 +285,7 @@ export default function StudioScreen() {
         <Card title="Learning">
           <SwitchRow
             label="Learn from my messages"
-            description={settings.learningCarriedOver && settings.personalLearning === true ? "On because it was on in your earlier version of Voice; phrases you used repeatedly were kept. Turn it off here at any time. When on, Voice counts the words you use together in messages you speak, on this phone, to improve suggestions." : "Off until you turn it on. When on, Voice counts which words you use together in messages you speak, on this phone, to improve suggestions. This choice applies only on this device."}
+            description={settings.legacyLearningPending === true ? 'Learning is off. Turning it on also imports repeated phrases from this device’s older Voice data, which may include unsent words. Delete learned data first to start fresh. ' : settings.learningCarriedOver && settings.personalLearning === true ? "On because it was on in your earlier version of Voice; phrases you used repeatedly were kept. Turn it off here at any time. When on, Voice counts the words you use together in messages you speak, on this phone, to improve suggestions." : settings.personalLearning === true ? "Learning is on. Voice uses words in messages you speak to improve suggestions on this device." : "Learning is off. Turn it on to improve suggestions from messages you speak on this device."}
             value={settings.personalLearning === true}
             onValueChange={toggleLearning}
           />
