@@ -41,13 +41,18 @@ async function smoke() {
     }
     sh('input keyevent KEYCODE_HOME');
   }
-  sh('svc wifi disable');
-  sh('svc data disable');
+  // The API 24 AOSP image has no Wi-Fi service. Verify radio state and
+  // default connectivity independently instead of invoking an absent service.
+  if (RUN !== 'api-24') {
+    sh('svc wifi disable');
+    sh('svc data disable');
+  }
   await d.sleep(2500);
   if (sh('settings get global airplane_mode_on').trim() !== '1') throw new Error('Airplane mode failed');
-  d.check('airplane', true, 'Airplane setting enabled, Wi-Fi and mobile data disabled');
+  if (sh('settings get global wifi_on').trim() === '1') throw new Error('Wi-Fi still on');
   const network = sh('dumpsys connectivity');
   if (/Active default network:\s*\d+/i.test(network)) throw new Error('Default network still active');
+  d.check('airplane', true, 'Airplane mode enabled, Wi-Fi off, no active default network detected');
   const start = Date.now();
   d.launch();
   await requireNode('Close Welcome to Voice', 60000);
@@ -58,6 +63,8 @@ async function smoke() {
   await requireNode(/^Say I need\./);
   timings.launchToBoardIncludingWelcomeMs = Date.now() - start;
   await capture('02-board', /^Message is empty/);
+  await requireNode(/Offline.*communication still works/i);
+  d.check('offline', true, 'Offline banner displayed');
   if (RUN === 'api-35') {
     // The old app is a real checkout of master with the same isolated test
     // identity. Only the fixture version code was reduced for install -r.
