@@ -34,18 +34,26 @@ async function smoke() {
   const { sh } = d;
   if (RUN !== 'api-24') sh('cmd connectivity airplane-mode enable');
   else {
-    sh('settings put global airplane_mode_on 1');
-    sh('am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true');
+    // Android 7 protects the platform airplane broadcast. Use Settings.
+    sh('am start -W -a android.settings.AIRPLANE_MODE_SETTINGS');
+    if (sh('settings get global airplane_mode_on').trim() !== '1') {
+      await d.tap(/^Airplane mode$/i, { timeout: 20000 });
+    }
+    sh('input keyevent KEYCODE_HOME');
   }
   sh('svc wifi disable');
   sh('svc data disable');
   await d.sleep(2500);
   if (sh('settings get global airplane_mode_on').trim() !== '1') throw new Error('Airplane mode failed');
   d.check('airplane', true, 'Airplane setting enabled, Wi-Fi and mobile data disabled');
+  const network = sh('dumpsys connectivity');
+  if (/Active default network:\s*\d+/i.test(network)) throw new Error('Default network still active');
   const start = Date.now();
   d.launch();
-  await capture('01-welcome', 'Close Welcome to Voice');
+  await requireNode('Close Welcome to Voice', 60000);
   timings.launchToWelcomeMs = Date.now() - start;
+  d.screenshot('01-welcome');
+  d.check('01-welcome', true, 'Welcome is dismissible');
   await tap('Close Welcome to Voice');
   await requireNode(/^Say I need\./);
   timings.launchToBoardIncludingWelcomeMs = Date.now() - start;
@@ -66,6 +74,11 @@ async function smoke() {
     await capture('upgraded-favourite', 'Speak favourite: I need');
     await tap('Close Saved');
     await requireNode(/^Say I need\./);
+  }
+  const packagePath = sh('pm path ' + d.PKG).trim().split('\n')[0].replace(/^package:/, '');
+  if (/^\/data\/app\/[A-Za-z0-9.=_+~/-]+\/base.apk$/.test(packagePath)) {
+    const bytes = Number(sh('stat -c %s ' + packagePath).trim());
+    if (bytes) timings.installedBaseApkBytes = bytes;
   }
   const memory = sh('dumpsys meminfo ' + d.PKG);
   const match = memory.match(/TOTAL(?: PSS:)?\s+(\d+)/);
@@ -101,6 +114,21 @@ async function smoke() {
   d.note('Repair action tapped. Audio playback and human listening are not verified.');
   await tap('Close Help me explain');
   await capture('07-return', message);
+  await tap('Saved and recent messages');
+  await capture('07-repair-repeat', "Repeat last message: That's not what I meant");
+  await tap("Repeat last message: That's not what I meant");
+  await requireNode('Speak message: I need help');
+  await tap('Speak message: I need help');
+  const stop = await d.find('Stop speaking', { timeout: 1500 });
+  if (stop) {
+    await d.tap(stop);
+    d.check('stop', true, 'Stop was reachable during playback');
+  } else d.note('Stop not observed during this short utterance.');
+  await requireNode('Speak message: I need help');
+  await tap('Saved and recent messages');
+  await capture('07-message-repeat', 'Repeat last message: I need help');
+  await tap('Repeat last message: I need help');
+  await requireNode(message);
   sh('settings put system font_scale 1.5');
   await d.sleep(6500);
   if (Number(sh('settings get system font_scale').trim()) !== 1.5) throw new Error('Font scale failed');
