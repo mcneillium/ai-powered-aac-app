@@ -201,6 +201,25 @@ async function smoke() {
     await capture('14-back', 'Child mode. Change mode');
     await tap(/^Say I need\./);
     await capture('15-after-denial', 'Message: I need');
+  } else {
+    sh('settings put system font_scale 1.0');
+    await d.sleep(4000);
+    await tap('Type with the keyboard');
+    await requireNode('Type your message');
+    sh('input text please%swait');
+    await d.sleep(1500);
+    const ime = sh('dumpsys input_method');
+    if (/mInputShown=true|mIsInputViewShown=true|isInputViewShown=true/i.test(ime)) {
+      sh('input keyevent KEYCODE_BACK');
+      await d.sleep(1000);
+    }
+    await capture('12-typed-actions', 'Speak the whole message including typed words');
+    await tap('Add to message');
+    await capture('13-added', 'Message: please wait');
+    await requireNode('Speak message: please wait');
+    await tap(show);
+    await capture('14-typed-show', 'Message: please wait');
+    await tap('Back to board');
   }
 }
 

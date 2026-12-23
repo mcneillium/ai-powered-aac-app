@@ -48,7 +48,7 @@ export default function TypeSheet({ visible, onClose, messageWords, onAdd, onAdd
   };
 
   return (
-    <Sheet visible={visible} onClose={onClose} closeFocused={focused === 'close'} scanning={focused !== null} title="Type" subtitle="Typed words join your message. Suggestions complete the word you are typing.">
+    <Sheet visible={visible} onClose={onClose} closeFocused={focused === 'close'} scanning={focused !== null} title="Type" subtitle="Add puts your words on the board. Speak adds them and reads the whole message aloud.">
       <TextInput
         ref={input}
         value={text}
@@ -80,7 +80,7 @@ export default function TypeSheet({ visible, onClose, messageWords, onAdd, onAdd
       </View>
       <View style={styles.row}>
         <ActionButton label="Add" icon="add" a11yLabel="Add to message" onPress={() => finish(false)} disabled={words.length === 0} flex={1} size={touch.action} />
-        <ActionButton label="Add and speak" icon="volume-high" variant="signal" onPress={() => finish(true)} disabled={words.length === 0} flex={1} size={touch.action} />
+        <ActionButton label="Speak" a11yLabel="Speak the whole message including typed words" variant="signal" onPress={() => finish(true)} disabled={words.length === 0} flex={1} size={touch.action} />
       </View>
     </Sheet>
   );
