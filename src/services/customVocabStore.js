@@ -7,7 +7,8 @@
 // only for isolated emulator regression coverage.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { portableTileId } from './portable-board-format';
+import { corePages } from '../data/coreVocabulary';
+import { MAX_ITEMS, portableTileId, previewPortableImport } from './portable-board-format';
 import { getTilePhoto } from './tilePhotoStore';
 import { ref, set as fbSet, get as fbGet } from 'firebase/database';
 import { auth as cloudAuth, db as cloudDb } from '../../firebaseConfig';
@@ -183,6 +184,48 @@ export function getCustomButtons() {
       // Device-only photo (never synced); shown by the new board's tiles.
       imageUri: getTilePhoto(item.id) || undefined,
     };
+  });
+}
+
+// One-way recovery is separate from sync. Re-read local storage under the
+// vocabulary edit queue before saving the entire approved selection once.
+async function recoveryPlan(words, current) {
+  if (!current()) throw new Error('Recovery cancelled');
+  await runLoadCustomVocab({ reload: true });
+  if (!loaded || !current()) throw new Error('Board unavailable');
+  const photos = JSON.parse((await AsyncStorage.getItem('@voice_tile_photos_v1')) ?? '{}');
+  if (!photos || typeof photos !== 'object' || Array.isArray(photos) || !current()) {
+    throw new Error('Board unavailable');
+  }
+  const labels = Object.values(corePages).flatMap(page => page.buttons.map(button => button.label));
+  const plan = previewPortableImport({ personalWords: words }, customItems, labels,
+    id => reservedTileId(id) || Object.prototype.hasOwnProperty.call(photos, id));
+  // Keep every eligible choice visible. A partial selection may still fit.
+  return { ...plan, capacity: Math.max(0, MAX_ITEMS - customItems.length) };
+}
+
+export function prepareRecoveredWords(words, current) {
+  return serial(() => recoveryPlan(words, current));
+}
+
+export function appendRecoveredWords(words, current) {
+  return serial(async () => {
+    const plan = await recoveryPlan(words, current);
+    // The board may have filled since preview. Never silently truncate a
+    // reviewed selection or leave a board that cannot be exported.
+    if (!current() || plan.skipped.length || plan.add.length > plan.capacity) throw new Error('Board changed');
+    const now = Date.now();
+    const additions = plan.add.map(({ tileId, word, category }) => ({
+      id: tileId, word, category, source: 'recovered', createdAt: now, updatedAt: now,
+    }));
+    const items = [...customItems, ...additions];
+    await AsyncStorage.setItem(CUSTOM_VOCAB_KEY, JSON.stringify(items));
+    if (!current()) {
+      await AsyncStorage.setItem(CUSTOM_VOCAB_KEY, JSON.stringify(customItems));
+      throw new Error('Recovery cancelled');
+    }
+    customItems = items;
+    return additions.length;
   });
 }
 

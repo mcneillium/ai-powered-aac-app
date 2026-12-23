@@ -16,7 +16,6 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
-import { isFirebaseAvailable } from '../../firebaseConfig';
 import PrivacyNotice from '../components/PrivacyNotice';
 import { useNavigation } from '@react-navigation/native';
 import { useSettings } from '../contexts/SettingsContext';
@@ -504,21 +503,7 @@ export default function SettingsScreen() {
         />
       </View>
 
-      <CloudUnavailableNotice feature="Online suggestions and cloud sync" />
-      <View style={styles.switchContainer}>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.label, { color: palette.text, marginTop: 0 }]}>Online suggestions</Text>
-          <Text style={[styles.helperText, { color: palette.textSecondary }]}>
-            When on, your draft and recent phrases can be sent to our server, including any names or private details you type. Leave off for local suggestions.
-          </Text>
-        </View>
-        <Switch
-          disabled={!isFirebaseAvailable() && settings.cloudSuggestionsEnabled !== true}
-          value={settings.cloudSuggestionsEnabled === true}
-          onValueChange={(val) => updateSettings({ cloudSuggestionsEnabled: val })}
-          accessibilityLabel="Toggle online AI suggestions"
-        />
-      </View>
+      <CloudUnavailableNotice feature="Cloud sync" />
 
       {(learnedData || settings.legacyLearningPending === true) && (
         <TouchableOpacity

@@ -26,11 +26,12 @@ export default function PrivacyNotice({ palette }) {
       {expanded && (
         <View>
           {section('On this device', 'Voice can save words, photos, drafts, history, favourites and settings here. Anyone using this installation may see them. Personal learning uses messages you choose to speak. Review your learning choice in Settings.')}
+          {section('Suggestions and camera', 'Word suggestions run on this device. Voice does not send your draft, recent phrases or photos to online AI services.')}
           {section('Speech and sharing', 'Your speech engine receives the text you ask it to say. Check its settings for offline voices. Board exports can include words and photos. Other people may keep copies you share. Online symbol searches can send words and image requests to ARASAAC.')}
           {isFirebaseAvailable() ? (
             <>
               {section('Accounts and feedback', 'Google Firebase handles sign-in, account details, synced settings and technical activity. Feedback can include your account ID and contact details and may be sent when you reconnect. Leave private messages out of feedback.')}
-              {section('Optional online tools', 'Online suggestions can send your current words, up to three recent messages and the time of day to Google Cloud. A guest request can create a Firebase ID. Online photo tools can send pictures to Google Cloud or Hugging Face. Leave these tools off to keep this content local.')}
+              {section('Earlier words', 'You can review saved words from your own account. Words you choose to recover are copied onto this device without photos. Anyone using this installation can see them.')}
             </>
           ) : section('Accounts unavailable', 'This version cannot open an earlier cloud account or delete it in the app. Keep access to your earlier device and any saved boards.')}
           {section('Removing data', 'In Me, choose “Delete my words and messages” to clear local communication data. Earlier cloud copies and your account are separate. Remove exports and backups separately.')}

@@ -186,7 +186,7 @@ async function smoke() {
     sh('settings put system font_scale 1.0');
     await d.sleep(4000);
     await tap('More options');
-    await tap('Describe with the camera');
+    await tap('Show a photo');
     await capture('12-camera', 'Open camera');
     await tap('Open camera');
     const deny = await d.find(/^(Don.t allow|Deny)$/i);

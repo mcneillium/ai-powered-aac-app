@@ -17,7 +17,7 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('../components/QuickRepairOverlay', () => ({ setQuickPhrasesButtonHidden: () => {} }));
-jest.mock('../services/vertexAISuggestions', () => ({ getAACPhraseSuggestions: async () => [] }));
+jest.mock('../services/vertexAISuggestions', () => ({ getAACPhraseSuggestions: jest.fn(async () => []) }));
 jest.mock('../services/speechService', () => ({
   speak: jest.fn(async () => {}),
   stop: jest.fn(async () => {}),
@@ -233,5 +233,22 @@ test('step scanning stays in a sheet during context changes and honours Stop on 
     delete settings.scanMode;
     delete settings.activeContext;
     act(() => renderer.unmount());
+  }
+});
+
+test('legacy online opt-in cannot forward a draft and local suggestions still work', async () => {
+  const { settings } = require('../contexts/SettingsContext').useSettings();
+  const { getAACPhraseSuggestions } = require('../services/vertexAISuggestions');
+  settings.predictionEnabled = true;
+  settings.cloudSuggestionsEnabled = true;
+  const board = await mount();
+  try {
+    await act(async () => { board.get().addWords(['I', 'want']); });
+    expect(board.get().suggestions.length).toBeGreaterThan(0);
+    expect(getAACPhraseSuggestions).not.toHaveBeenCalled();
+  } finally {
+    act(() => board.r.unmount());
+    settings.predictionEnabled = false;
+    delete settings.cloudSuggestionsEnabled;
   }
 });

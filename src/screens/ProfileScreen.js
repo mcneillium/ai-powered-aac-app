@@ -4,13 +4,14 @@
 
 import React from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity,
+  View, Text, StyleSheet, TouchableOpacity, ScrollView,
   ActivityIndicator,
 } from 'react-native';
 import { logOut, confirmDeleteAccount } from '../services/accountActions';
 import CloudUnavailableNotice from '../components/CloudUnavailableNotice';
 import { useNavigation } from '@react-navigation/native';
 import { useSettings } from '../contexts/SettingsContext';
+import { recoveryAvailable } from '../services/wordRecovery';
 import { useAuth } from '../contexts/AuthContext';
 import { getPalette, shadows, radii, spacing } from '../theme';
 import { StatusBar } from 'expo-status-bar';
@@ -18,15 +19,14 @@ import { MaterialIcons } from '@expo/vector-icons';
 
 export default function ProfileScreen() {
   const { settings, loading: settingsLoading } = useSettings();
-  const { user } = useAuth();
+  const { user, accountBusy } = useAuth();
   const navigation = useNavigation();
   const palette = getPalette(settings.theme, settings.boardLayout);
-  // Anonymous Firebase sessions exist only so cloud AI calls carry a token —
-  // in the UI they are guests.
+  // Treat anonymous sessions restored from earlier versions as guests.
   const account = user && !user.isAnonymous ? user : null;
 
   const handleLogout = logOut;
-  const handleDeleteAccount = confirmDeleteAccount;
+  const handleDeleteAccount = () => confirmDeleteAccount(account);
 
   if (settingsLoading) {
     return (
@@ -39,7 +39,7 @@ export default function ProfileScreen() {
   const initials = account?.email ? account.email[0].toUpperCase() : '?';
 
   return (
-    <View style={[styles.container, { backgroundColor: palette.background }]}>
+    <ScrollView style={{ backgroundColor: palette.background }} contentContainerStyle={styles.container}>
       <View style={[styles.profileCard, { backgroundColor: palette.cardBg, ...shadows.card }]}>
         <View style={[styles.avatar, { backgroundColor: palette.primary }]}>
           <Text style={[styles.avatarText, { color: palette.buttonText }]}>{initials}</Text>
@@ -48,9 +48,15 @@ export default function ProfileScreen() {
           {account ? 'Welcome!' : 'Guest Mode'}
         </Text>
         <Text style={[styles.email, { color: palette.textSecondary }]}>
-          {account?.email || 'Sign in to sync your settings and data'}
+          {account?.email || 'Sign in to sync presentation settings or recover earlier words'}
         </Text>
       </View>
+      {!accountBusy && recoveryAvailable(account) && (
+        <TouchableOpacity style={[styles.actionButton, { backgroundColor: palette.primary, flex: 0, minHeight: 48 }]}
+          accessibilityRole="button" onPress={() => navigation.navigate('RecoverWords')}>
+          <Text style={[styles.actionText, { color: palette.buttonText }]}>Recover earlier words</Text>
+        </TouchableOpacity>
+      )}
       <CloudUnavailableNotice />
 
       <View style={styles.actions}>
@@ -86,7 +92,7 @@ export default function ProfileScreen() {
           <Text style={[styles.actionText, { color: palette.buttonText }]}>Vocabulary</Text>
         </TouchableOpacity>
 
-        {account ? (
+        {accountBusy ? <ActivityIndicator color={palette.primary} /> : account ? (
           <TouchableOpacity
             style={[styles.actionButton, { backgroundColor: palette.danger }]}
             onPress={handleLogout}
@@ -109,7 +115,7 @@ export default function ProfileScreen() {
         )}
       </View>
 
-      {account && (
+      {account && !accountBusy && (
         <TouchableOpacity
           style={styles.deleteLink}
           onPress={handleDeleteAccount}
@@ -121,12 +127,12 @@ export default function ProfileScreen() {
       )}
 
       <StatusBar style={settings.theme === 'dark' || settings.theme === 'highContrast' ? 'light' : 'dark'} />
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: spacing.xl, justifyContent: 'center', alignItems: 'center' },
+  container: { flexGrow: 1, padding: spacing.xl, justifyContent: 'center', alignItems: 'center' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   profileCard: {
     width: '100%',

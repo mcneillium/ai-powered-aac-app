@@ -14,7 +14,11 @@ import {
 } from 'firebase/auth';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const firebaseConfig = {
+import registration from './accountRegistration.json';
+
+// Only the verified Android accounts profile fills this file on the builder.
+// All other builds keep the ordinary optional configuration.
+const firebaseConfig = registration.projectId ? registration : {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
   authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN,
   databaseURL: process.env.EXPO_PUBLIC_FIREBASE_DATABASE_URL,
@@ -89,7 +93,7 @@ if (fatal) {
   }
 }
 
-/** True when cloud sync, accounts and online AI can be attempted. */
+/** True when cloud sync and accounts can be attempted. */
 export function isFirebaseAvailable() {
   return firebaseStatus.available;
 }

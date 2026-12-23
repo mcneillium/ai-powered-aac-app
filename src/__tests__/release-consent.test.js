@@ -14,13 +14,13 @@ jest.mock('../services/arasaacService', () => ({ searchPictograms: jest.fn() }))
 jest.mock('../utils/syncStatus', () => ({ updateLastActivity: jest.fn() }));
 jest.mock('../services/speechService', () => ({ speak: jest.fn(), buildSpeechOptions: () => ({}) }));
 jest.mock('../services/suggestionEngine', () => ({ suggestNext: () => [], importLegacyLearning: jest.fn(), learningRevision: jest.fn(() => 0) }));
-const { AuthProvider } = require('../contexts/AuthContext');
+const { AuthProvider, useAuth } = require('../contexts/AuthContext');
 const { SettingsProvider, useSettings, SettingsContext, defaultSettings, mergeRemoteSettings, toCloudSettings } = require('../contexts/SettingsContext');
 const Builder = require('../screens/EasySentenceBuilderScreen').default;
 const { signInAnonymously } = require('firebase/auth');
 const { callAIBackend } = require('../services/aiBackend');
 const { searchPictograms } = require('../services/arasaacService');
-const { resumeAccountDataSync, beginAccountDeletion } = require('../services/accountDeletionBarrier');
+const { resumeAccountDataSync, beginAccountDeletion, tryAccountAction, isAccountDeletionPaused } = require('../services/accountDeletionBarrier');
 let root;
 beforeEach(() => { jest.clearAllMocks(); mockUser = null; resumeAccountDataSync(); global.fetch = jest.fn(); });
 afterEach(() => { if (root) act(() => root.unmount()); root = null; jest.restoreAllMocks(); });
@@ -37,17 +37,11 @@ test('opening Voice as a local guest does not create an anonymous account', asyn
   expect(mockAuthListener).toBeDefined();
   expect(signInAnonymously).not.toHaveBeenCalled();
 });
-test('explicit concurrent cloud requests share one guest authentication', async () => {
-  let release;
-  signInAnonymously.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
-  fetch.mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
-  const first = callAIBackend('https://example.invalid/one', {});
-  const second = callAIBackend('https://example.invalid/two', {});
-  expect(signInAnonymously).toHaveBeenCalledTimes(1);
-  release({ user: { getIdToken: async () => 'synthetic-token' } });
-  await Promise.all([first, second]);
-  expect(fetch).toHaveBeenCalledTimes(2);
-  expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer synthetic-token');
+test('retired AI calls never start a guest session or send content', async () => {
+  const request = { currentWords: ['synthetic'] };
+  await expect(callAIBackend('https://example.invalid/one', request)).resolves.toBeNull();
+  expect(signInAnonymously).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
 });
 test('typing stays local; cancelled online search sends nothing; failed approved search retains offline words', async () => {
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -136,4 +130,32 @@ describe('local legacy learning migration', () => {
     await act(async () => observed.updateSettings({ personalLearning: true }));
     expect(engine.importLegacyLearning).not.toHaveBeenCalled();
   });
+});
+
+test('AuthProvider waits for deletion to finish before publishing the newest external identity', async () => {
+  let state;
+  function Probe() { state = useAuth(); return null; }
+  mockUser = { uid: 'original' };
+  await act(async () => { root = Renderer.create(<AuthProvider><Probe /></AuthProvider>); });
+  let release;
+  await act(async () => {
+    release = tryAccountAction({ deletion: true });
+    await beginAccountDeletion();
+  });
+  const stale = mockAuthListener({ uid: 'intermediate' });
+  mockUser = { uid: 'newest' };
+  const latest = mockAuthListener(mockUser);
+  try {
+    expect(state.accountBusy).toBe(true);
+    expect(state.user.uid).toBe('original');
+    expect(isAccountDeletionPaused()).toBe(true);
+  } finally {
+    await act(async () => {
+      release();
+      await Promise.all([stale, latest]);
+    });
+  }
+  expect(state.accountBusy).toBe(false);
+  expect(state.user).toBe(mockUser);
+  expect(isAccountDeletionPaused()).toBe(false);
 });

@@ -143,7 +143,7 @@ export default function EasySentenceBuilderScreen() {
       ) : (
         <FlatList data={wordSearch ? searchResults : categoryPictures} horizontal keyExtractor={item => ((item.id ?? item._id) ?? '').toString()} showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, maxHeight: 100, marginBottom: 12 }} contentContainerStyle={{ paddingVertical: 4 }} renderItem={renderPic} ListEmptyComponent={() => <Text style={[styles.emptyText, { color: palette.text }]}>No pictograms found.</Text>} />
       )}
-      <Text style={[styles.label, { color: palette.text }]}>AI Suggestions</Text>
+      <Text style={[styles.label, { color: palette.text }]}>On-device suggestions</Text>
       <FlatList data={suggestions} horizontal keyExtractor={(_, i) => i.toString()} showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, marginBottom: 12 }} contentContainerStyle={{ paddingVertical: 4 }} renderItem={({ item }) => <View style={{ marginRight: 8 }}><Button title={item} onPress={() => addWord(item, true)} color={palette.primary}/></View>} />
       <StatusBar style={settings.theme === 'dark' ? 'light' : 'dark'}/>
     </ScrollView>

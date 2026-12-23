@@ -5,6 +5,7 @@
   "license": "0BSD",
   "main": "index.js",
   "scripts": {
+    "eas-build-pre-install": "node scripts/prepare-accounts.cjs",
     "start": "npx expo start",
     "start:devclient": "expo start --dev-client",
     "android": "npx expo start --android",

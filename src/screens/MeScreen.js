@@ -5,6 +5,7 @@
 import React from 'react';
 import { Platform, ScrollView, Text, View, StyleSheet, Alert } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { recoveryAvailable } from '../services/wordRecovery';
 import { useAuth } from '../contexts/AuthContext';
 import { isFirebaseAvailable } from '../../firebaseConfig';
 import { usePaper } from '../design/usePaper';
@@ -15,7 +16,7 @@ import { deleteLocalPersonalData } from '../services/localData';
 
 export default function MeScreen() {
   const navigation = useNavigation();
-  const { user } = useAuth();
+  const { user, accountBusy } = useAuth();
   const { c } = usePaper();
   // Anonymous sessions only exist to carry a token; in the UI they are guests.
   const account = user && !user.isAnonymous ? user : null;
@@ -52,12 +53,13 @@ export default function MeScreen() {
             ? 'Presentation settings can sync. Personal words stay on this device and are shared by people using this installation. Learning and online-suggestion choices apply only on this device. Board exports can include photos. Device transfers may copy local data.'
             : 'Your words are stored here. Other people using this device may see them.'}
         </Text>
-        {!cloud ? (
+        {accountBusy ? <Notice>Finishing your account change…</Notice> : !cloud ? (
           <Notice icon="cloud-offline-outline">Accounts and sync are unavailable. Use the board without signing in.</Notice>
         ) : account ? (
           <>
+            {recoveryAvailable(account) && <ListRow icon="download-outline" text="Recover earlier words" onPress={() => navigation.navigate('RecoverWords')} />}
             <ListRow icon="log-out-outline" text="Sign out" onPress={logOut} />
-            <ListRow icon="trash-outline" iconColor={c.danger} text="Delete account" onPress={confirmDeleteAccount} />
+            <ListRow icon="trash-outline" iconColor={c.danger} text="Delete account" onPress={() => confirmDeleteAccount(account)} />
           </>
         ) : (
           <ListRow icon="log-in-outline" text="Sign in or create an account" onPress={() => navigation.navigate('Login')} />
@@ -77,7 +79,7 @@ export default function MeScreen() {
       <Card title="Your data">
         <ListRow icon="analytics-outline" text="Communication insights (on this phone)" onPress={() => navigation.navigate('Insights')} />
         <ListRow icon="people-outline" text="Vocabulary requests (caregivers)" onPress={() => navigation.navigate('VocabManager')} />
-        <ListRow icon="trash-outline" iconColor={c.danger} text="Delete my words and messages" onPress={confirmDeleteLocal} />
+        {!accountBusy && <ListRow icon="trash-outline" iconColor={c.danger} text="Delete my words and messages" onPress={confirmDeleteLocal} />}
       </Card>
 
       <Card title="Help and about">

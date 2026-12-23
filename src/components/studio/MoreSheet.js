@@ -45,7 +45,7 @@ export default function MoreSheet({
       </Card>
       <View>
         <ListRow icon={scanActive ? 'stop-circle-outline' : 'scan-outline'} text={scanActive ? t('stopScanning') : t('startScanning')} onPress={onToggleScan} focused={focused === 'scan'} />
-        <ListRow icon="camera-outline" text="Describe with the camera" onPress={onCamera} focused={focused === 'camera'} />
+        <ListRow icon="camera-outline" text="Show a photo" onPress={onCamera} focused={focused === 'camera'} />
         <ListRow icon="color-palette-outline" text="Personalise words and look" onPress={onStudio} focused={focused === 'studio'} />
         <ListRow icon="images-outline" text="My scenes and communication tools" onPress={onTools} focused={focused === 'tools'} />
         <ListRow icon="chatbubbles-outline" text="Save a thought / my messages" onPress={onWorkspace} focused={focused === 'workspace'} />

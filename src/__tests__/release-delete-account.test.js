@@ -1,10 +1,10 @@
 import { Alert } from 'react-native';
-import { deleteUser } from 'firebase/auth';
+import { deleteUser, signOut } from 'firebase/auth';
 import { remove } from 'firebase/database';
 import { auth, db } from '../../firebaseConfig';
 import { deleteLocalPersonalData } from '../services/localData';
-import { confirmDeleteAccount } from '../services/accountActions';
-import { resumeAccountDataSync, isAccountDeletionPaused, trackAccountDataOperation } from '../services/accountDeletionBarrier';
+import { confirmDeleteAccount, logOut } from '../services/accountActions';
+import { resumeAccountDataSync, isAccountDeletionPaused, trackAccountDataOperation, tryAccountAction, deletionFinished } from '../services/accountDeletionBarrier';
 
 jest.mock('../../firebaseConfig', () => ({ auth: { currentUser: { uid: 'synthetic-delete-user' } }, db: {} }));
 jest.mock('firebase/auth', () => ({ deleteUser: jest.fn(), signOut: jest.fn() }));
@@ -20,6 +20,7 @@ const startDelete = () => {
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
 beforeEach(() => {
+  auth.currentUser = { uid: 'synthetic-delete-user' };
   resumeAccountDataSync();
   jest.clearAllMocks();
   alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -41,7 +42,7 @@ test('removes feedback and every synced root, then local data, then Auth', async
     'customVocab/synthetic-delete-user', 'vocabRequests/synthetic-delete-user',
     'feedback/synthetic-delete-user', 'local', 'auth',
   ]);
-  expect(deleteLocalPersonalData).toHaveBeenCalledWith({ includeSettings: true });
+  expect(deleteLocalPersonalData).toHaveBeenCalledWith({ includeSettings: true, assertCurrent: expect.any(Function) });
   expect(alert).toHaveBeenLastCalledWith('Account Deleted', expect.any(String));
 });
 
@@ -114,4 +115,74 @@ test('demo owner deletion removes outstanding board support before Auth', async 
   } finally {
     delete db.app;
   }
+});
+
+test('confirmation is bound to the account shown before the prompt', async () => {
+  confirmDeleteAccount();
+  auth.currentUser = { uid: 'another-user' };
+  await alert.mock.calls[0][2].find(button => button.style === 'destructive').onPress();
+  expect(remove).not.toHaveBeenCalled();
+  expect(deleteLocalPersonalData).not.toHaveBeenCalled();
+  expect(deleteUser).not.toHaveBeenCalled();
+  expect(alert).toHaveBeenLastCalledWith('Account changed', expect.any(String));
+});
+
+test('an account change while draining earlier writes prevents any removal', async () => {
+  const slow = deferred();
+  trackAccountDataOperation(slow.promise);
+  const deletion = startDelete();
+  await flush();
+  auth.currentUser = { uid: 'another-user' };
+  slow.resolve();
+  await deletion;
+  expect(remove).not.toHaveBeenCalled();
+  expect(deleteLocalPersonalData).not.toHaveBeenCalled();
+  expect(deleteUser).not.toHaveBeenCalled();
+});
+
+test('pending remote removal blocks login and logout and an external UID change protects local data', async () => {
+  const slow = deferred();
+  remove.mockReturnValueOnce(slow.promise);
+  const deletion = startDelete();
+  await flush();
+  expect(remove).toHaveBeenCalledTimes(7);
+  await logOut();
+  expect(signOut).not.toHaveBeenCalled();
+  expect(tryAccountAction()).toBeNull();
+  const finished = deletionFinished();
+  auth.currentUser = { uid: 'another-user' };
+  resumeAccountDataSync();
+  expect(isAccountDeletionPaused()).toBe(true);
+  slow.resolve();
+  await deletion;
+  await finished;
+  expect(isAccountDeletionPaused()).toBe(false);
+  expect(deleteLocalPersonalData).not.toHaveBeenCalled();
+  expect(deleteUser).not.toHaveBeenCalled();
+  expect(alert).toHaveBeenLastCalledWith('Account changed', expect.any(String));
+  const release = tryAccountAction();
+  expect(release).toEqual(expect.any(Function));
+  release();
+});
+
+test('identity is rechecked during and after local clearing before deleting Auth', async () => {
+  deleteLocalPersonalData.mockImplementationOnce(async ({ assertCurrent }) => {
+    assertCurrent();
+    auth.currentUser = { uid: 'another-user' };
+    expect(assertCurrent).toThrow('Account changed');
+  });
+  await startDelete();
+  expect(deleteLocalPersonalData).toHaveBeenCalledTimes(1);
+  expect(deleteUser).not.toHaveBeenCalled();
+  expect(alert).toHaveBeenLastCalledWith('Account changed', expect.any(String));
+});
+
+test('a login already in progress prevents deletion and logout', async () => {
+  const release = tryAccountAction();
+  try {
+    confirmDeleteAccount();
+    await logOut();
+    expect(alert).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
+  } finally { release(); }
 });

@@ -17,6 +17,7 @@ import { DRAFT_KEY } from './sentenceDraft';
 import { SCENES_KEY, clearCommunicationScenes } from './communication-scenes';
 import { clearPrivateExports } from './privateExportCache';
 import { CONVERSATION_KEY, clearConversationWorkspace } from './conversation-workspace';
+import { withoutRecovery } from './wordRecovery';
 import { cancelAndDrainPortableImport } from './portable-board-files';
 
 // Navigation keeps the board mounted across tabs. Clearing storage alone
@@ -81,27 +82,40 @@ async function resetBothStores() {
   if (results.some(r => r.status === 'rejected')) throw new Error('Could not reset all learning.');
 }
 
-export async function deleteLocalPersonalData({ includeSettings = false } = {}) {
+export function deleteLocalPersonalData(options) {
+  return withoutRecovery(() => clearLocalPersonalData(options));
+}
+
+async function clearLocalPersonalData({ includeSettings = false, assertCurrent = () => {} } = {}) {
+  assertCurrent();
   await cancelAndDrainPortableImport();
+  assertCurrent();
   await clearConversationWorkspace();
+  assertCurrent();
   await clearCommunicationScenes();
+  assertCurrent();
   await clearPrivateExports();
   // Every tile photo, not only those of words still in the list: a word
   // removed elsewhere can leave its photo behind.
   // Account deletion must preserve authentication if files cannot be removed.
+  assertCurrent();
   await removeAllTilePhotos({ strict: true });
   // Clear the usage profile in memory first, so a background flush cannot
   // write the old profile back after the keys are removed.
+  assertCurrent();
   await resetBothStores();
   const keys = includeSettings ? [...PERSONAL_KEYS, ...SETTINGS_KEYS] : PERSONAL_KEYS;
   // Also the backups safeStorage keeps of unreadable data: they hold the
   // same personal content.
   // Propagate storage failures: callers must not claim deletion succeeded.
+  assertCurrent();
   await AsyncStorage.multiRemove([...keys, ...keys.map((k) => `${k}${CORRUPT_SUFFIX}`)]);
+  assertCurrent();
   await Promise.all([
     loadFavourites({ reload: true }), loadSentenceHistory({ reload: true }),
     loadCustomVocab({ reload: true }), loadPronunciations({ reload: true }),
     loadTilePhotos(), loadAIProfile(),
   ]);
+  assertCurrent();
   resetBoardSession();
 }

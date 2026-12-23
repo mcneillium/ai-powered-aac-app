@@ -12,6 +12,7 @@ import { auth, isFirebaseAvailable } from '../../firebaseConfig';
 import CloudUnavailableNotice from '../components/CloudUnavailableNotice';
 import { logEvent } from '../utils/enhancedLogger';
 import { useNavigation } from '@react-navigation/native';
+import { tryAccountAction } from '../services/accountDeletionBarrier';
 import { useSettings } from '../contexts/SettingsContext';
 import { getPalette, brand, radii, spacing } from '../theme';
 import logo from '../../assets/branding/logo/brand-mark-256.png';
@@ -49,6 +50,11 @@ export default function LoginScreen() {
       Alert.alert('Invalid Email', 'Please enter a valid email address.');
       return;
     }
+    const release = tryAccountAction();
+    if (!release) {
+      Alert.alert('Account busy', 'Wait for the current account change to finish.');
+      return;
+    }
     setLoading(true);
     try {
       if (!isFirebaseAvailable()) throw Object.assign(new Error('unavailable'), { code: 'app/unavailable' });
@@ -63,6 +69,7 @@ export default function LoginScreen() {
       logEvent('Login error', { error: error.code });
       Alert.alert('Login Failed', friendlyAuthError(error.code));
     } finally {
+      release();
       setLoading(false);
     }
   };
