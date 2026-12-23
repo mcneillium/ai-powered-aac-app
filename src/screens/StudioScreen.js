@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
-import { deleteLearnedData } from '../services/localData';
+import { deleteLearnedData, subscribeBoardReset } from '../services/localData';
 import { getHomePage } from '../data/coreVocabulary';
 import { useSettings } from '../contexts/SettingsContext';
 import { MODE_DESCRIPTIONS } from '../contexts/experience';
@@ -48,6 +48,19 @@ export function suggestCategory(word) {
 }
 
 export default function StudioScreen() {
+  // Ordinary tab changes preserve the tile being edited. Logout and local
+  // deletion invalidate pending work synchronously and discard the editor.
+  const generation = React.useRef(0);
+  const [session, setSession] = useState(0);
+  useEffect(() => subscribeBoardReset(() => {
+    generation.current += 1;
+    setSession(generation.current);
+  }), []);
+  const current = useCallback(() => session === generation.current, [session]);
+  return <PersonaliseSession key={session} current={current} />;
+}
+
+function PersonaliseSession({ current }) {
   const navigation = useNavigation();
   const { settings, updateSettings } = useSettings();
   const p = usePaper();
@@ -70,14 +83,22 @@ export default function StudioScreen() {
   };
 
   // ── My words ──
+  const [stats, setStats] = useState(getLearningStats());
   const [words, setWords] = useState([]);
   const [draft, setDraft] = useState('');
   const [category, setCategory] = useState('noun');
   const [photo, setPhoto] = useState(null);
   const [photoGeneration, setPhotoGeneration] = useState(null);
   const [photoNote, setPhotoNote] = useState(null);
-  const refreshWords = useCallback(async () => { await loadCustomVocab(); setWords([...getCustomVocab()]); }, []);
-  useEffect(() => { refreshWords(); }, [refreshWords]);
+  const refreshWords = useCallback(async () => {
+    await loadCustomVocab();
+    if (current()) setWords([...getCustomVocab()]);
+  }, [current]);
+  useFocusEffect(useCallback(() => {
+    // Recovery and imports can change the shared store from another tab.
+    refreshWords();
+    setStats(getLearningStats());
+  }, [refreshWords]));
   const suggested = useMemo(() => suggestCategory(draft), [draft]);
   useEffect(() => { if (suggested && CATEGORIES.some((x) => x.value === suggested)) setCategory(suggested); }, [suggested]);
 
@@ -90,6 +111,7 @@ export default function StudioScreen() {
       // this app, so asking for it would always be refused).
       if (fromCamera) {
         const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!current() || generation !== tilePhotoGeneration()) return;
         if (!perm.granted) {
           setPhotoNote('Camera permission was not given. You can still make the tile without a photo, or allow the camera in system settings.');
           return;
@@ -97,7 +119,7 @@ export default function StudioScreen() {
       }
       const opts = { mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.6 };
       const res = fromCamera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
-      if (generation !== tilePhotoGeneration()) return;
+      if (!current() || generation !== tilePhotoGeneration()) return;
       if (!res.canceled && res.assets && res.assets[0]) { setPhoto(res.assets[0].uri); setPhotoGeneration(generation); }
     } catch {
       setPhotoNote('The photo could not be opened. Try another one, or save the tile without a photo.');
@@ -105,13 +127,15 @@ export default function StudioScreen() {
   };
 
   const saveWord = async () => {
+    if (!current()) return;
     let entry;
     try {
       entry = await addCustomVocabItem(draft, category, 'manual');
     } catch {
-      reportWordSaveFailure();
+      if (current()) reportWordSaveFailure();
       return;
     }
+    if (!current()) return;
     if (!entry) {
       Alert.alert('Word not added', 'That word is empty or already on your board.');
       return;
@@ -124,12 +148,11 @@ export default function StudioScreen() {
   const removeWord = (item) => {
     Alert.alert('Remove word', `Remove “${item.word}” from your board?`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => removeWordAndPhoto(item.id, refreshWords) },
+      { text: 'Remove', style: 'destructive', onPress: () => current() && removeWordAndPhoto(item.id, refreshWords) },
     ]);
   };
 
   // ── Learning ──
-  const [stats, setStats] = useState(getLearningStats());
   useEffect(() => { setStats(getLearningStats()); }, [settings.personalLearning]);
   const toggleLearning = (on) => {
     updateSettings({ personalLearning: on, learningCarriedOver: false });
