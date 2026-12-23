@@ -97,14 +97,14 @@ async function smoke() {
   d.note('Default speech provider present: '+!/^(null|)$/.test(sh('settings get secure tts_default_synth').trim()));
   const checkAudio = () => /state:started/i.test(d.audioPlayers());
   const silentBefore = !checkAudio();
-  const start = Date.now();
+  const firstStart = Date.now();
   await d.tap(target, {wait: 50});
   let active = false;
   for(let i=0;i<12;i++){
     if(checkAudio()){active=true;break;}
     await d.sleep(80);
   }
-  if(active && silentBefore) timings.firstPlayerMs = Date.now()-start;
+  if(active && silentBefore) timings.firstPlayerMs = Date.now()-firstStart;
   const nodes = await d.dump();
   const stop = nodes.find(n=>n.label==='Stop speaking' && n.package===d.PKG);
   if (stop) {
