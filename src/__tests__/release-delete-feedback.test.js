@@ -1,7 +1,7 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { TextInput } from 'react-native';
+import { TextInput, Text } from 'react-native';
 import { push } from 'firebase/database';
 import { auth } from '../../firebaseConfig';
 import FeedbackScreen from '../screens/FeedbackScreen';
@@ -49,6 +49,9 @@ test.each([null, { uid: 'guest', isAnonymous: true }])('no guest form or automat
 test('reconnect requires a new press and sends only to the active account', async () => {
   mockOnline = false;
   await renderDraft();
+  const banner = root.root.findAllByType(Text).map(node => node.props.children).flat().join(' ');
+  expect(banner).toContain('Offline. Reconnect and tap Submit to send.');
+  expect(banner).not.toContain('saved and sent later');
   await act(async () => { await submit()(); });
   mockOnline = true;
   await act(async () => root.update(<FeedbackScreen />));

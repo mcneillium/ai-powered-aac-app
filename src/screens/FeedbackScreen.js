@@ -92,7 +92,7 @@ function FeedbackForm({ user }) {
         <View style={[styles.offlineNote, { backgroundColor: palette.warning + '20', borderColor: palette.warning }]}>
           <Ionicons name="cloud-offline-outline" size={16} color={palette.warning} />
           <Text style={[styles.offlineText, { color: palette.text }]}>
-            Offline — feedback will be saved and sent later
+            Offline. Reconnect and tap Submit to send.
           </Text>
         </View>
       )}
