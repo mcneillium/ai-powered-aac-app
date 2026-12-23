@@ -51,7 +51,15 @@ test('empty, corrupt or malformed drafts are ignored', async () => {
 });
 
 test('a storage failure never throws into the board', async () => {
-  const spy = jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('disk full'));
+  AsyncStorage.setItem.mockRejectedValueOnce(new Error('disk full'));
   await expect(saveSentenceDraft(['hi'], 'home', { now: T0, fontScale: 1 })).resolves.toBeUndefined();
-  spy.mockRestore();
+});
+
+test('local resume opt-in survives a quick restart but Clear removes stored words', async () => {
+  const opts = { now: T0, fontScale: 1, resume: true };
+  await saveSentenceDraft(['no'], 'home', opts);
+  expect(await takeSentenceDraftAfterFontChange(opts)).toEqual({words: ['no'], pageId: 'home'});
+  await saveSentenceDraft(['no'], 'home', opts);
+  await saveSentenceDraft([], 'home', opts);
+  expect(await AsyncStorage.getItem(DRAFT_KEY)).toBeNull();
 });

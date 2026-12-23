@@ -2,7 +2,7 @@ name: Android test APK
 
 on:
   push:
-    branches: [codex/voice-release-readiness]
+    branches: [codex/voice-rc]
   workflow_dispatch:
 
 permissions:
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build-test-apk:
-    if: github.ref == 'refs/heads/codex/voice-release-readiness'
+    if: github.ref == 'refs/heads/codex/voice-rc'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -175,7 +175,7 @@ jobs:
           Requested permissions:
           ''' + '\n'.join(f'- `{permission}`' for permission in requested) + f'''
 
-          Download and extract the artifact. Verify the APK with `sha256sum -c SHA256SUMS.txt` (Windows: `certutil -hashfile {name} SHA256`). Save the extracted APK and these two files under `C:\\Users\\McNei\\OneDrive\\AAC\\Builds\\{date}_{sha[:12]}\\`; verify again after copying. The runner did not copy files to OneDrive or verify syncing. Preserve earlier builds. Update `Latest` only after device testing verifies the new APK.
+          Download and extract the artifact. Verify the APK with `sha256sum -c SHA256SUMS.txt` (Windows: `certutil -hashfile {name} SHA256`).
 
           Open the APK on Android and approve installation from the chosen file app, or use `adb install -r {name}`. It installs separately from production and differently versioned test packages. Each build attempt has a different package and temporary key, so it installs alongside earlier attempts. If Android reports a signature conflict, stop; do not uninstall or delete app data.
           '''

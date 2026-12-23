@@ -99,6 +99,14 @@ export function createPredictor(opts = {}) {
 
   let personal = (opts.personal && importPersonalState(opts.personal, limits, now())) || createPersonalState(limits);
 
+  // A dismissal made while paused must never escape via export, a pending
+  // write, or the first save after resuming learning.
+  const session = createPersonalState(limits);
+  function hiddenStrength(prev, word, time) {
+    return Math.max(dismissalStrength(personal, prev, word, time),
+      dismissalStrength(session, prev, word, time));
+  }
+
   // ── caches ──
   const uniCache = new Map(); // "mode|ctx" -> { top: string[], z: number }
   let persCache = { key: '', total: 0, top: [] };
@@ -240,7 +248,7 @@ export function createPredictor(opts = {}) {
     const rows = [];
     for (const w of cands) {
       if (w === BOS || !isPredictableWord(w)) continue;
-      const dismissed = dismissalStrength(personal, prev, w, t);
+      const dismissed = hiddenStrength(prev, w, t);
       if (dismissed >= W.dismissHide && !o.includeDismissed) continue;
 
       const pu = personal.uni.get(w);
@@ -348,6 +356,8 @@ export function createPredictor(opts = {}) {
       if (prefix && !(sentence.startsWith(prefix + ' '))) continue;
       const words = sentence.split(' ');
       if (words.length <= toks.length) continue;
+      const prev = toks.length ? toks[toks.length - 1] : BOS;
+      if (hiddenStrength(prev, words[toks.length], t) >= W.dismissHide) continue;
       const fmt = (ws) => ws.map(w => displayWord(w, personal.display.has(w) ? { [w]: personal.display.get(w) } : base.display)).join(' ');
       out.push({
         phrase: fmt(words),
@@ -382,7 +392,9 @@ export function createPredictor(opts = {}) {
     const w = tokenize(word)[0];
     if (!w) return false;
     const toks = tokenize(contextWords);
-    recordAccepted(personal, toks.length ? toks[toks.length - 1] : BOS, w, now());
+    const prev = toks.length ? toks[toks.length - 1] : BOS;
+    undismiss(session, prev, w, now());
+    recordAccepted(personal, prev, w, now());
     notify();
     return true;
   }
@@ -396,7 +408,7 @@ export function createPredictor(opts = {}) {
     const w = tokenize(word)[0];
     if (!w) return false;
     const toks = tokenize(contextWords);
-    recordDismissed(personal, toks.length ? toks[toks.length - 1] : BOS, w, now());
+    recordDismissed(learningEnabled ? personal : session, toks.length ? toks[toks.length - 1] : BOS, w, now());
     if (learningEnabled) notify();
     return true;
   }
@@ -408,23 +420,26 @@ export function createPredictor(opts = {}) {
 
   /** Forget one word (works whether learning is on or off). */
   function forgetLearnedWord(word) {
+    forgetWord(session, tokenize(word)[0] || word, now());
     const ok = forgetWord(personal, tokenize(word)[0] || word, now());
     if (ok) { persCache = { key: '', total: 0, top: [] }; notify(); }
     return ok;
   }
 
   function getDismissed() {
-    return listDismissed(personal);
+    return listDismissed({ dismissed: new Map([...personal.dismissed, ...session.dismissed]) });
   }
 
   function undismissSuggestion(prev, word) {
-    const ok = undismiss(personal, prev, word, now());
+    const temporary = undismiss(session, prev, word, now());
+    const ok = undismiss(personal, prev, word, now()) || temporary;
     if (ok) notify();
     return ok;
   }
 
   function resetPersonal() {
     personal = createPersonalState(limits);
+    session.dismissed.clear();
     persCache = { key: '', total: 0, top: [] };
     notify();
   }
@@ -438,6 +453,7 @@ export function createPredictor(opts = {}) {
     const state = importPersonalState(json, limits, now());
     if (!state) return false;
     personal = state;
+    session.dismissed.clear();
     personal.revision++;
     notify();
     return true;
@@ -455,7 +471,7 @@ export function createPredictor(opts = {}) {
       words,
       wordPairs,
       phrases: personal.phrases.size,
-      dismissed: personal.dismissed.size,
+      dismissed: getDismissed().length,
       storedItems: gramCount(personal),
       updatedAt: personal.updatedAt || null,
       summary: sentences === 0

@@ -65,6 +65,6 @@ const DISPLAY_OVERRIDES = { i: 'I', "i'm": "I'm", "i'll": "I'll", "i'd": "I'd", 
  * when the caller passes it via `known` (word → display form).
  */
 export function displayWord(word, known) {
-  if (known && known[word]) return known[word];
-  return DISPLAY_OVERRIDES[word] || word;
+  if (known && typeof known[word] === 'string') return known[word];
+  return typeof DISPLAY_OVERRIDES[word] === 'string' ? DISPLAY_OVERRIDES[word] : word;
 }

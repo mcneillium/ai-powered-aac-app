@@ -13,7 +13,7 @@ import { getPalette } from '../theme';
 import { speak, stop, buildSpeechOptions, subscribeSpeechStatus } from '../services/speechService';
 import { getHomePage, getPage } from '../data/coreVocabulary';
 import {
-  suggestNext, learnFromSpoken, suggestionAccepted, subscribePrediction, setLearningEnabled,
+  suggestNext, learnFromSpoken, subscribePrediction, setLearningEnabled,
 } from '../services/suggestionEngine';
 import { useScrollToTopOnChange } from '../hooks/useScrollToTopOnChange';
 import { suggestionChipFit } from '../utils/suggestionChipFit';
@@ -157,7 +157,7 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
   const [draftReady, setDraftReady] = useState(false);
   useEffect(() => {
     let alive = true;
-    takeSentenceDraftAfterFontChange()
+    takeSentenceDraftAfterFontChange({ resume: settings.resumeDraft === true })
       .then((draft) => {
         if (!alive || !draft) return;
         setSentenceWords((prev) => (prev.length > 0 ? prev : draft.words));
@@ -367,14 +367,11 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
 
   // Taps never train anything: a word that is later deleted must not be
   // learned. Learning happens when a message is spoken (speakSentence).
-  const addWord = useCallback((label, wasSuggestion = false) => {
+  const addWord = useCallback((label) => {
     setUndoWords(null);
-    setSentenceWords(prev => {
-      if (wasSuggestion && aiEnabled) suggestionAccepted(label, prev);
-      return [...prev, label];
-    });
+    setSentenceWords(prev => [...prev, label]);
     if (speakWordsOnTap) say(label);
-  }, [aiEnabled, say, speakWordsOnTap]);
+  }, [say, speakWordsOnTap]);
 
   const handleButtonPress = useCallback((button) => {
     if (button.navigateTo) {
@@ -396,13 +393,24 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
       addWords(words);
       if (speakWordsOnTap) say(word);
     } else {
-      addWord(word, true);
+      addWord(word);
     }
   }, [addWord, addWords, say, speakWordsOnTap]);
 
+  // Touch and scanning share a single action, including before the next render.
+  const messageActive = useRef(false);
+  const [speaking, setSpeaking] = useState(false);
+  useEffect(() => subscribeSpeechStatus(status => {
+    if (!status.speaking) {
+      messageActive.current = false;
+      setSpeaking(false);
+    }
+  }), []);
   const speakSentence = useCallback(async () => {
     const text = sentenceWords.join(' ');
     if (text.trim()) {
+      messageActive.current = true;
+      setSpeaking(true);
       say(text);
       setLastSpoken(text);
       if (aiEnabled) {
@@ -417,6 +425,13 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
       setHistory([...getSentenceHistory()]);
     }
   }, [sentenceWords, aiEnabled, say, modelling]);
+
+  const speakOrStop = useCallback(() => {
+    if (!messageActive.current) return speakSentence();
+    messageActive.current = false;
+    setSpeaking(false);
+    return stop();
+  }, [speakSentence]);
 
   const removeLastWord = useCallback(() => {
     setSentenceWords(prev => {
@@ -442,7 +457,7 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
   }, [undoWords]);
 
   // Keep the scan-select refs pointing at the latest callbacks.
-  useEffect(() => { speakRef.current = speakSentence; }, [speakSentence]);
+  useEffect(() => { speakRef.current = speakOrStop; }, [speakOrStop]);
   useEffect(() => { backspaceRef.current = removeLastWord; }, [removeLastWord]);
   useEffect(() => { clearRef.current = clearSentence; }, [clearSentence]);
   useEffect(() => { undoRef.current = undo; }, [undo]);
@@ -599,7 +614,7 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
     addWord,
     handleButtonPress,
     handleSuggestionPress,
-    speakSentence,
+    speakSentence, speakOrStop, speaking,
     removeLastWord,
     clearSentence,
     undo,

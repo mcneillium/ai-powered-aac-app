@@ -84,7 +84,7 @@ export default function AACBoardScreen() {
     goHome,
     handleButtonPress,
     handleSuggestionPress,
-    speakSentence,
+    speakOrStop, speaking,
     removeLastWord,
     clearSentence,
     undo,
@@ -173,12 +173,12 @@ export default function AACBoardScreen() {
   );
 
   const speakButton = actionButton({
-    onPress: speakSentence,
-    icon: 'volume-high',
+    onPress: speakOrStop,
+    icon: speaking ? 'stop' : 'volume-high',
     iconSize: 24,
     bg: palette.primary,
-    label: hasWords ? `Speak sentence: ${sentenceWords.join(' ')}` : 'Speak button. Build a sentence first.',
-    disabled: !hasWords,
+    label: speaking ? 'Stop speaking' : hasWords ? `Speak sentence: ${sentenceWords.join(' ')}` : 'Speak button. Build a sentence first.',
+    disabled: !hasWords && !speaking,
     scanId: 'speak',
     style: styles.speakBtn,
   });

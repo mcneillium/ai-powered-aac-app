@@ -23,11 +23,11 @@ export function personalKey(profileId = DEFAULT_PROFILE_ID) {
 
 async function backupCorrupt(key, raw) {
   if (isAccountDeletionPaused()) return;
-  console.warn(`Stored prediction data for ${key} is unreadable; keeping a backup copy.`);
+  console.warn('Stored prediction data is unreadable; keeping a backup copy.');
   try {
     await trackAccountDataOperation(AsyncStorage.setItem(`${key}${CORRUPT_SUFFIX}`, raw));
   } catch {
-    // Best effort — nothing else we can do without storage
+    throw new Error('Could not preserve unreadable prediction data.');
   }
 }
 
@@ -88,16 +88,23 @@ export function createDebouncedSaver(profileId, delayMs = 2000) {
   let pending = null;
   let inflight = Promise.resolve();
 
+  // Explicit edits and reset must finish in order with delayed writes.
+  function enqueue(operation) {
+    const result = inflight.then(operation);
+    inflight = result.catch(() => false);
+    return result;
+  }
+
   function run() {
     timer = null;
     const getData = pending;
     pending = null;
     if (!getData) return inflight;
-    inflight = inflight.then(() => savePersonalData(profileId, getData()));
-    return inflight;
+    return enqueue(() => savePersonalData(profileId, getData()));
   }
 
   return {
+    enqueue,
     schedule(getData) {
       pending = getData;
       if (timer) clearTimeout(timer);

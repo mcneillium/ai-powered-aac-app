@@ -34,6 +34,7 @@ const defaultSettings = {
   textScale: 1,              // board text size: 1 | 1.25 | 1.5
   showVoiceStyles: true,     // show the voice-style bar on the board
   showScanControls: true,    // show the switch-scanning bar on the board
+  resumeDraft: false,
   compactLayout: false,      // opt-in small-screen layout (never enabled automatically)
   // Voice 2 experience. boardLayout is set by migrateExperience on first
   // read: 'classic' (the familiar board) for existing installs, 'studio' for
@@ -54,7 +55,7 @@ export { defaultSettings };
 // differ between devices and platforms, and the compact layout depends on
 // this device's screen. (Keeping them local also means a reset to "default"
 // (null), which the Realtime Database stores as a missing key, is not lost.)
-export const LOCAL_ONLY_KEYS = ['speechVoice', 'compactLayout', 'boardLayoutSource', 'learningCarriedOver', 'personalLearning', 'aiPersonalisationEnabled', 'cloudSuggestionsEnabled'];
+export const LOCAL_ONLY_KEYS = ['speechVoice', 'resumeDraft', 'compactLayout', 'boardLayoutSource', 'learningCarriedOver', 'personalLearning', 'aiPersonalisationEnabled', 'cloudSuggestionsEnabled'];
 
 /** The settings object as written to the cloud. Exported for tests. */
 export function toCloudSettings(settings) {

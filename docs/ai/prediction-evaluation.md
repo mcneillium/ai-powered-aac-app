@@ -300,3 +300,69 @@ never removes words. Mode weighting had no measurable effect.
   model and the cloud layer were not run.
 - English only. Display casing for proper nouns comes from how the user typed
   them.
+
+## 7. Release recheck, 23 December 2026
+
+All figures here use authored synthetic inputs on Windows, Node 24.17.0.
+They do not measure communication benefit, AAC user feedback or phone performance.
+
+On upstream 8e75f91 and again after the prediction privacy fixes,
+`node scripts/eval/evaluate.js` reproduced the original held-out seed
+0.380/0.515 and adapted persona 0.479/0.690 top-1/top-3 with 42.4% idealised
+savings for the reranker. The tuned personal weight remained 8. The Windows
+checkout measured 33,818 bytes for the base JSON (11,675 gzip). No model
+parameters or weights changed.
+
+Run `node scripts/eval/scenarios.js` for an additional 18 synthetic probes,
+62 words in total. The script rejects exact tokenised sentence overlap with
+seed, adaptation or existing persona data. It compares cold start against five
+fixed adaptation utterances. Frequency and four-gram
+[Stupid Backoff](https://www.nltk.org/api/nltk.lm.models.html) use counts
+from the seed plus weight 8 on adaptation, without tuning on the probes.
+The latter backs off with factor 0.4. The engine uses its shipped model,
+with and without reranking. All systems see identical prefixes and targets.
+
+| State | Predictor | Top-1 / 62 | Top-3 / 62 | Actions | Scan visits | Median / p95 ms |
+|---|---|---:|---:|---:|---:|---:|
+| Cold | Frequency | 6 | 7 | 239 | 174 | .072 / .124 |
+| Cold | Backoff | 11 | 15 | 233 | 168 | .090 / .149 |
+| Cold | Interpolation | 10 | 15 | 233 | 170 | .021 / .036 |
+| Cold | Shipped | 10 | 15 | 233 | 170 | .030 / .054 |
+| Adapted | Frequency | 6 | 7 | 239 | 174 | .078 / .116 |
+| Adapted | Backoff | 16 | 22 | 194 | 162 | .093 / .143 |
+| Adapted | Interpolation | 16 | 21 | 199 | 162 | .026 / .054 |
+| Adapted | Shipped | 16 | 24 | 190 | 160 | .039 / .070 |
+
+The single-word board baseline costs 239 selections (home 1, other page 2,
+typing letters plus confirmation). On every tenth hit the simulation selects
+a neighbouring chip, undoes it and chooses the intended chip. Adapted shipped
+saves 20.5% under this assumption. Scan visits count only the three chips in
+order, plus a fourth Undo target on errors, resetting to the start after each
+activation. They exclude the rest of the board, focus movement and typing.
+This simplified model cannot establish physical switch usability.
+Timings use 20 passes after five warm-up passes. Process peak RSS was
+81,664 KiB including Babel, the benchmark and all variants. Per-variant
+phone RAM, battery cost and installed-size delta remain unmeasured.
+
+By short phrase, name, negation, refusal, uncommon vocabulary and noisy input,
+cold shipped top-3 hits were 2/3/5/2/0/3. Adaptation gave 2/5/7/2/2/6
+against 2/5/7/2/1/5 for adapted backoff. Backoff wins one extra cold
+top-1, with no cold top-3 gain. Refusal coverage stays weak across approaches.
+Keep the shipped ranking and manual repair controls. A misspelling never
+triggers automatic replacement. This English-only comparison does not justify
+multilingual generation or inferring vocabulary from photos.
+
+The [DistilGPT2 card](https://huggingface.co/distilbert/distilgpt2) lists
+Apache-2.0 and OpenWebText. Inspected only the
+[pinned configuration](https://huggingface.co/distilbert/distilgpt2/blob/2290a62682d06624634c1f46a6ad5be0f47f38aa/config.json)
+(SHA-256 4ec5947c1d59fee6212cdf3b0ec1a53eac02092554c5ff0a733488cbd2c64f3a).
+Its 50,257 by 768 token embedding alone would need over 38 MB even at
+one byte per parameter, before runtime and attention layers. No weights,
+training text or third-party inference code were downloaded or shipped.
+The alternative runs in the evaluation script only and contributes no model
+assets to the app.
+
+`predictionPrivacy.test.js` covers session-only dismissals across pending
+writes and resumed learning, dismissing whole completions, a valid word that
+collides with an inherited JS property, delayed writes racing reset, and
+preservation of unreadable data when a backup fails.

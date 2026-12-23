@@ -104,3 +104,22 @@ test('after "Delete my data" the board no longer lists deleted messages or favou
   expect(b.get().favourites).toEqual([]);
   b.r.unmount();
 });
+
+test('switch Speak then Stop cancels without replay before the next render', async () => {
+  const speech = require('../services/speechService');
+  const scan = require('../services/switchScanService');
+  const b = await mount();
+  await act(async () => { b.get().addWords(['please', 'wait']); });
+  speech.speak.mockClear();
+  speech.stop.mockClear();
+  await act(async () => { b.get().toggleScan(); });
+  for (let i = 0; i < scan.getScanState().itemCount && !b.get().isScanFocused('action', 'speak'); i++) {
+    await act(async () => { scan.advanceScan(); });
+  }
+  expect(b.get().isScanFocused('action', 'speak')).toBe(true);
+  await act(async () => { scan.selectCurrent(); scan.selectCurrent(); });
+  expect(speech.speak).toHaveBeenCalledTimes(1);
+  expect(speech.stop).toHaveBeenCalledTimes(1);
+  expect(b.get().speaking).toBe(false);
+  b.r.unmount();
+});

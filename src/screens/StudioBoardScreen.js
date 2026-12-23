@@ -21,7 +21,6 @@ import { useBoardController } from './useBoardController';
 import { usePaper } from '../design/usePaper';
 import { Tile, ActionButton, Sheet, tileCategory } from '../design/components';
 import { space, type, touch } from '../design/tokens';
-import { subscribeSpeechStatus, stop } from '../services/speechService';
 import { symbolSourceFor, subscribeSymbols, loadSymbolState } from '../services/symbolStore';
 import { symbolFor } from '../data/symbols';
 import { getContextPack } from '../data/contextPacks';
@@ -67,7 +66,7 @@ export default function StudioBoardScreen() {
     suggestions, history, favourites, undoWords, showFinder, setShowFinder,
     speechProblem, gridRef, sentenceScrollRef, predictionEnabled, chipFit, scanActive,
     toggleScan, isScanFocused, goBack, goHome, handleButtonPress, handleSuggestionPress,
-    speakSentence, removeLastWord, clearSentence, undo, replaceSentence, say, addWords,
+    speakSentence, speaking, speakOrStop, removeLastWord, clearSentence, undo, replaceSentence, say, addWords,
     repeatFromHistory, speakFavourite, handleToggleFavourite, confirmRemoveFavourite,
     handleFinderAdd, handleFinderShowPage, handleFinderNoResults, isCurrentFavourite,
     voicePreset, setVoicePreset, updateSettings,
@@ -84,21 +83,13 @@ export default function StudioBoardScreen() {
   // Speak becomes Stop only while the whole message is being spoken (not
   // while a single tapped word is said), so a quick tap on Speak after a
   // word always speaks the message.
-  const [speaking, setSpeaking] = useState(false);
-  useEffect(() => subscribeSpeechStatus((st) => { if (!st.speaking) setSpeaking(false); }), []);
   // "Add and speak" from Type: speak once the typed words are in the message,
   // through the normal Speak path (history, learning, Stop all apply).
   const [speakAfterAdd, setSpeakAfterAdd] = useState(false);
-  const speakOrStop = useCallback(() => {
-    if (speaking) { stop(); setSpeaking(false); return; }
-    speakSentence();
-    setSpeaking(true);
-  }, [speaking, speakSentence]);
   useEffect(() => {
     if (!speakAfterAdd) return;
     setSpeakAfterAdd(false);
     speakSentence();
-    setSpeaking(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sentenceWords]);
 

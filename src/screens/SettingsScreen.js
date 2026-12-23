@@ -367,6 +367,12 @@ export default function SettingsScreen() {
         The new design adds Child and Adult modes, picture symbols, Help me explain and phrase panels. Classic keeps the familiar board. Your words, favourites and messages are the same in both, and you can switch back any time.
       </Text>
       {switchRow(
+        'Resume my message',
+        'Show unfinished words if Voice reopens within two minutes. Leave off on shared devices. Clear removes the draft.',
+        settings.resumeDraft === true,
+        (val) => updateSettings({ resumeDraft: val })
+      )}
+      {switchRow(
         'Compact layout',
         'For small screens. Puts the most-used actions in one row (favourites, history and voice style move into a More menu) and hides the page header, so more words fit. Changes where some buttons are, so it is off unless you turn it on.',
         settings.compactLayout === true,
