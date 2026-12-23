@@ -60,7 +60,7 @@ export default function TypeSheet({ visible, onClose, messageWords, onAdd, onAdd
   }, [visible, focused]);
 
   return (
-    <Sheet bodyRef={body} visible={visible} onClose={onClose} closeFocused={focused === 'close'} scanning={focused !== null} title="Type" subtitle="Add puts your words on the board. Speak adds them and reads the whole message aloud.">
+    <Sheet keyboardShouldPersistTaps="handled" bodyRef={body} visible={visible} onClose={onClose} closeFocused={focused === 'close'} scanning={focused !== null} title="Type" subtitle="Add puts your words on the board. Speak adds them and reads the whole message aloud.">
       <TextInput
         ref={input}
         value={text}

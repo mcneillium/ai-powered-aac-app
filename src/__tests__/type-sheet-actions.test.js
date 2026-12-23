@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { TextInput } from 'react-native';
+import { Sheet } from '../design/components';
 import TypeSheet from '../components/studio/TypeSheet';
 
 jest.mock('../design/components', () => ({
@@ -24,6 +25,8 @@ test.each(['Add', 'Speak', 'Done'])('typed words are spoken only on explicit Spe
   act(() => {
     sheet = create(<TypeSheet visible messageWords={['please']} {...{ onAdd, onAddAndSpeak, onClose }} />);
   });
+  // Android 7 otherwise consumes the first Add tap to dismiss the IME.
+  expect(sheet.root.findByType(Sheet).props.keyboardShouldPersistTaps).toBe('handled');
   const field = sheet.root.findByType(TextInput);
   const buttons = sheet.root.findAllByType('ActionButton');
   expect(buttons.map(button => button.props.label)).toEqual(['Add', 'Speak']);
