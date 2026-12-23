@@ -5,23 +5,22 @@
 // (signed-in or anonymous user). Secrets live in Cloud Secret Manager —
 // the mobile app NEVER sees them.
 //
-// Setup:
-//   firebase functions:secrets:set HF_TOKEN        # Hugging Face token
-//   firebase deploy --only functions
-//   (Enable the Anonymous sign-in provider in the Firebase console so
-//    guest users can call these endpoints.)
-
-const functions = require('firebase-functions');
-const fetch = require('node-fetch');
-const admin = require('firebase-admin');
+// Deploy individual reviewed functions only. See docs/release/backend.md.
+const functions = require('firebase-functions/v1');
+const { initializeApp } = require('firebase-admin/app');
+const { getAuth } = require('firebase-admin/auth');
+const { getDatabase } = require('firebase-admin/database');
 const { GoogleAuth } = require('google-auth-library');
-admin.initializeApp();
+initializeApp();
 
 // Project id comes from the runtime environment — never hardcoded, so a
 // misconfigured deploy fails loudly instead of silently using production.
 const PROJECT_ID = process.env.GCLOUD_PROJECT;
 const VERTEX_LOCATION = 'europe-west1';
-const VERTEX_MODEL = 'gemini-2.0-flash-lite';
+// Require a reviewed regional model before sending any content.
+function vertexReady() {
+  return Boolean(PROJECT_ID && /^[a-z0-9][a-z0-9.-]{0,99}$/.test(process.env.VOICE_VERTEX_MODEL || ''));
+}
 const UPSTREAM_TIMEOUT_MS = 30_000;
 
 // Bound cost and blast radius for every HTTP function.
@@ -43,7 +42,7 @@ async function requireAuth(req, res) {
     return null;
   }
   try {
-    return await admin.auth().verifyIdToken(match[1]);
+    return await getAuth().verifyIdToken(match[1]);
   } catch {
     res.status(401).json({ error: 'Invalid or expired token' });
     return null;
@@ -83,10 +82,11 @@ function validImagePayload(image) {
 }
 
 function fetchWithTimeout(url, options = {}) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
-  return fetch(url, { ...options, signal: controller.signal })
-    .finally(() => clearTimeout(timer));
+  return fetch(url, {
+    ...options,
+    redirect: 'error',
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+  });
 }
 
 // Reuse the ADC auth client across invocations.
@@ -95,7 +95,7 @@ const vertexAuth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cl
 async function callVertex(bodyParts, generationConfig, systemInstruction) {
   const client = await vertexAuth.getClient();
   const accessToken = await client.getAccessToken();
-  const endpoint = `https://${VERTEX_LOCATION}-aiplatform.googleapis.com/v1/projects/${PROJECT_ID}/locations/${VERTEX_LOCATION}/publishers/google/models/${VERTEX_MODEL}:generateContent`;
+  const endpoint = `https://${VERTEX_LOCATION}-aiplatform.googleapis.com/v1/projects/${PROJECT_ID}/locations/${VERTEX_LOCATION}/publishers/google/models/${process.env.VOICE_VERTEX_MODEL}:generateContent`;
 
   const payload = {
     contents: [{ role: 'user', parts: bodyParts }],
@@ -166,8 +166,8 @@ exports.imageCaptionProxy = functions
       const result = await hfResponse.json();
       const caption = result[0]?.generated_text || 'No description available';
       return res.status(200).json({ caption });
-    } catch (error) {
-      console.error('Image captioning proxy error:', error.message);
+    } catch {
+      console.error('Image captioning proxy error.');
       return res.status(500).json({ error: 'Internal server error' });
     }
   });
@@ -231,6 +231,10 @@ exports.aacPhraseSuggestions = functions
     }
     userPrompt += '. Return a JSON array of 4-6 short phrase suggestions.';
 
+    if (!vertexReady()) {
+      return res.status(503).json({ error: 'AI service unavailable', suggestions: [] });
+    }
+
     try {
       const vertexResponse = await callVertex(
         [{ text: userPrompt }],
@@ -261,8 +265,8 @@ exports.aacPhraseSuggestions = functions
         .slice(0, 6);
 
       return res.status(200).json({ suggestions });
-    } catch (error) {
-      console.error('AAC suggestion error:', error.message);
+    } catch {
+      console.error('AAC suggestion error.');
       return res.status(500).json({ error: 'Internal server error', suggestions: [] });
     }
   });
@@ -301,6 +305,10 @@ exports.imageToAACPhrases = functions
     const { image } = req.body || {};
     if (!validImagePayload(image)) {
       return res.status(400).json({ error: 'Missing or oversized "image" field (base64, max ~5MB)', phrases: [] });
+    }
+
+    if (!vertexReady()) {
+      return res.status(503).json({ error: 'AI service unavailable', phrases: [] });
     }
 
     try {
@@ -346,8 +354,8 @@ exports.imageToAACPhrases = functions
       };
 
       return res.status(200).json(response);
-    } catch (error) {
-      console.error('Image-to-AAC error:', error.message);
+    } catch {
+      console.error('Image-to-AAC error.');
       return res.status(500).json({ error: 'Internal server error', phrases: [] });
     }
   });
@@ -389,6 +397,10 @@ exports.ocrToAACPhrases = functions
       return res.status(400).json({ error: 'Missing or oversized "image" field (base64, max ~5MB)', extractedText: '', phrases: [] });
     }
 
+    if (!vertexReady()) {
+      return res.status(503).json({ error: 'AI service unavailable', extractedText: '', phrases: [] });
+    }
+
     try {
       const vertexResponse = await callVertex(
         [
@@ -427,8 +439,8 @@ exports.ocrToAACPhrases = functions
         : [];
 
       return res.status(200).json({ extractedText, phrases });
-    } catch (error) {
-      console.error('OCR-to-AAC error:', error.message);
+    } catch {
+      console.error('OCR-to-AAC error.');
       return res.status(500).json({ error: 'Internal server error', extractedText: '', phrases: [] });
     }
   });
@@ -450,7 +462,7 @@ exports.pruneUserLogs = functions
     const cutoff = Date.now() - THIRTY_DAYS_MS;
 
     try {
-      const db = admin.database();
+      const db = getDatabase();
       const usersSnap = await db.ref('userLogs').once('value');
       if (!usersSnap.exists()) return null;
 
@@ -468,8 +480,8 @@ exports.pruneUserLogs = functions
         await Promise.all(promises);
         console.log(`pruneUserLogs: removed ${promises.length} entries older than 30 days`);
       }
-    } catch (error) {
-      console.error('pruneUserLogs error:', error.message);
+    } catch {
+      console.error('pruneUserLogs error.');
     }
 
     return null;
