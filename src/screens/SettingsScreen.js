@@ -486,7 +486,7 @@ export default function SettingsScreen() {
         <View style={{ flex: 1 }}>
           <Text style={[styles.label, { color: palette.text, marginTop: 0 }]}>Learn from my messages</Text>
           <Text style={[styles.helperText, { color: palette.textSecondary }]}>
-            {settings.learningCarriedOver && settings.personalLearning === true ? 'On because it was on in your earlier version of Voice. ' : 'Off until you turn it on. '}When on, Voice counts the words you use together in messages you speak, on this device, to improve suggestions. Taps you delete are never learned. If you sign in, this choice applies on your other devices too.
+            {settings.learningCarriedOver && settings.personalLearning === true ? 'On because it was on in your earlier version of Voice. ' : 'Off until you turn it on. '}When on, Voice counts the words you use together in messages you speak, on this device, to improve suggestions. Taps you delete are never learned. This choice applies only on this device.
           </Text>
         </View>
         <Switch
@@ -543,6 +543,19 @@ export default function SettingsScreen() {
           <Text style={[styles.testButtonText, { color: palette.buttonText }]}>Reset AI Data</Text>
         </TouchableOpacity>
       )}
+
+      <Text style={[styles.sectionTitle, { color: palette.text, borderBottomColor: palette.border }]}>Communication tools</Text>
+      {[
+        ['CommunicationTools', 'My scenes and communication tools'],
+        ['ConversationWorkspace', 'My messages'],
+        ['PortableBoard', 'Export or print my board'],
+        ['PredictionDiagnostics', 'How suggestions learn'],
+      ].map(([route, label]) => (
+        <TouchableOpacity key={route} style={[styles.linkRow, { minHeight: 48, justifyContent: 'center' }]}
+          onPress={() => navigation.navigate(route)} accessibilityRole="button" accessibilityLabel={label}>
+          <Text style={[styles.linkText, { color: palette.primary }]}>{label}</Text>
+        </TouchableOpacity>
+      ))}
 
       {/* Send Feedback */}
       <TouchableOpacity

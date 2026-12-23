@@ -14,6 +14,10 @@ import { loadTilePhotos, removeAllTilePhotos } from './tilePhotoStore';
 import { loadAIProfile, resetAIProfile } from './aiProfileStore';
 import { CORRUPT_SUFFIX } from '../utils/safeStorage';
 import { DRAFT_KEY } from './sentenceDraft';
+import { SCENES_KEY, clearCommunicationScenes } from './communication-scenes';
+import { clearPrivateExports } from './privateExportCache';
+import { CONVERSATION_KEY, clearConversationWorkspace } from './conversation-workspace';
+import { cancelAndDrainPortableImport } from './portable-board-files';
 
 /** Messages, words and what was learned from them. */
 export const PERSONAL_KEYS = [
@@ -30,6 +34,8 @@ export const PERSONAL_KEYS = [
   'wordFrequencyModel',
   'savedEmotion',
   DRAFT_KEY,
+  SCENES_KEY,
+  CONVERSATION_KEY,
   personalKey(DEFAULT_PROFILE_ID),
 ];
 
@@ -57,9 +63,14 @@ export async function deleteLearnedData() {
 }
 
 export async function deleteLocalPersonalData({ includeSettings = false } = {}) {
+  await cancelAndDrainPortableImport();
+  await clearConversationWorkspace();
+  await clearCommunicationScenes();
+  await clearPrivateExports();
   // Every tile photo, not only those of words still in the list: a word
   // removed elsewhere can leave its photo behind.
-  await removeAllTilePhotos().catch(() => {});
+  // Account deletion must preserve authentication if files cannot be removed.
+  await removeAllTilePhotos({ strict: includeSettings });
   await resetLearning().catch(() => {});
   // Clear the usage profile in memory first, so a background flush cannot
   // write the old profile back after the keys are removed.
@@ -67,7 +78,8 @@ export async function deleteLocalPersonalData({ includeSettings = false } = {}) 
   const keys = includeSettings ? [...PERSONAL_KEYS, ...SETTINGS_KEYS] : PERSONAL_KEYS;
   // Also the backups safeStorage keeps of unreadable data: they hold the
   // same personal content.
-  await AsyncStorage.multiRemove([...keys, ...keys.map((k) => `${k}${CORRUPT_SUFFIX}`)]).catch(() => {});
+  // Propagate storage failures: callers must not claim deletion succeeded.
+  await AsyncStorage.multiRemove([...keys, ...keys.map((k) => `${k}${CORRUPT_SUFFIX}`)]);
   await Promise.all([
     loadFavourites({ reload: true }), loadSentenceHistory({ reload: true }),
     loadCustomVocab({ reload: true }), loadPronunciations({ reload: true }),
