@@ -17,7 +17,8 @@
       "expo-asset",
       "./plugins/withFontScaleConfigChange",
       "./plugins/withReleaseSigningGuard",
-      "./plugins/withOptionalCamera"
+      "./plugins/withOptionalCamera",
+      "./plugins/withInternalActivities"
     ],
     "assetBundlePatterns": [
       "assets/**/*"
