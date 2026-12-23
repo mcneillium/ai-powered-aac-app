@@ -2,6 +2,7 @@
 // Caregiver screen for reviewing vocabulary requests and managing custom words.
 // Restricted to caregiver role. Guest and regular users see a permission message.
 
+import { reportWordSaveFailure, removeWordAndPhoto } from './wordEdits';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, TouchableOpacity,
@@ -13,7 +14,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { getPalette, spacing, radii, shadows } from '../theme';
 import {
   loadCustomVocab, getCustomVocab, addCustomVocabItem,
-  removeCustomVocabItem, updateCustomVocabItem,
+  updateCustomVocabItem,
   getVocabRequests, dismissVocabRequest, refreshFromFirebase,
 } from '../services/customVocabStore';
 import { StatusBar } from 'expo-status-bar';
@@ -85,7 +86,13 @@ export default function VocabManagerScreen() {
       CATEGORIES.map(cat => ({
         text: `${cat.label} (${cat.example})`,
         onPress: async () => {
-          const result = await addCustomVocabItem(term, cat.id, 'requested');
+          let result;
+          try {
+            result = await addCustomVocabItem(term, cat.id, 'requested');
+          } catch {
+            reportWordSaveFailure();
+            return;
+          }
           if (result) {
             await dismissVocabRequest(term);
             await load();
@@ -110,7 +117,13 @@ export default function VocabManagerScreen() {
   const handleAddManual = async () => {
     const trimmed = newWord.trim();
     if (!trimmed) { Alert.alert('Enter a word', 'Type a word or short phrase to add.'); return; }
-    const result = await addCustomVocabItem(trimmed, newCategory, 'manual');
+    let result;
+    try {
+      result = await addCustomVocabItem(trimmed, newCategory, 'manual');
+    } catch {
+      reportWordSaveFailure();
+      return;
+    }
     if (result) {
       setNewWord('');
       await load();
@@ -125,7 +138,7 @@ export default function VocabManagerScreen() {
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Remove', style: 'destructive',
-        onPress: async () => { await removeCustomVocabItem(item.id); await load(); },
+        onPress: () => removeWordAndPhoto(item.id, load),
       },
     ]);
   };
@@ -143,10 +156,16 @@ export default function VocabManagerScreen() {
 
   const saveEdit = async () => {
     if (!editWord.trim()) { Alert.alert('Enter a word'); return; }
-    const result = await updateCustomVocabItem(editingId, {
-      word: editWord,
-      category: editCategory,
-    });
+    let result;
+    try {
+      result = await updateCustomVocabItem(editingId, {
+        word: editWord,
+        category: editCategory,
+      });
+    } catch {
+      reportWordSaveFailure();
+      return;
+    }
     if (result) {
       setEditingId(null);
       setEditWord('');

@@ -9,7 +9,7 @@
 import React from 'react';
 import { Image, Text } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
-import { fitLabelSize, linesAt, textWidthEm } from '../design/fitLabel';
+import { compactSpeechRow, fitLabelSize, linesAt, textWidthEm } from '../design/fitLabel';
 import { colorSchemes } from '../design/tokens';
 
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
@@ -162,4 +162,11 @@ describe.each(Object.keys(colorSchemes))('%s scheme non-text contrast', (name) =
   test.each(['paper', 'card', 'sunk'])('lineStrong on %s is at least 3:1', (bg) => {
     expect(contrast(c.lineStrong, c[bg])).toBeGreaterThanOrEqual(3);
   });
+});
+
+test('Speak keeps its full label on the API 24 small screen at 150% font scale', () => {
+  expect(compactSpeechRow(360, 1.5)).toBe(true);
+  expect(compactSpeechRow(320, 1)).toBe(true);
+  expect(compactSpeechRow(360, 1)).toBe(false);
+  expect(compactSpeechRow(400, 1.5)).toBe(false);
 });

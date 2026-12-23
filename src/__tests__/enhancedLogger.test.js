@@ -111,12 +111,12 @@ describe('enhancedLogger', () => {
     const AsyncStorage = require('@react-native-async-storage/async-storage').default;
     const database = require('firebase/database');
     await AsyncStorage.setItem('userInteractionLog', JSON.stringify([
-      { action: 'good_entry', timestamp: 100 },
-      { action: 'poison_entry', timestamp: 200 },
+      { carerId: 'test-user', action: 'User logged in', timestamp: 100 },
+      { carerId: 'test-user', action: 'Login error', timestamp: 200 },
     ]));
 
     database.set.mockImplementation((_ref, value) => {
-      if (value.action === 'poison_entry') {
+      if (value.action === 'Login error') {
         const err = new Error('PERMISSION_DENIED: Permission denied');
         err.code = 'PERMISSION_DENIED';
         return Promise.reject(err);
@@ -127,6 +127,7 @@ describe('enhancedLogger', () => {
     const { syncLogsToFirebase } = require('../utils/enhancedLogger');
     const result = await syncLogsToFirebase();
 
+    expect(database.set).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'Login error' }));
     expect(result).toBe(true);
     const remaining = JSON.parse(await AsyncStorage.getItem('userInteractionLog'));
     expect(remaining).toHaveLength(0);
@@ -137,12 +138,12 @@ describe('enhancedLogger', () => {
     const AsyncStorage = require('@react-native-async-storage/async-storage').default;
     const database = require('firebase/database');
     await AsyncStorage.setItem('userInteractionLog', JSON.stringify([
-      { action: 'good_entry', timestamp: 100 },
-      { action: 'flaky_entry', timestamp: 200 },
+      { carerId: 'test-user', action: 'User logged in', timestamp: 100 },
+      { carerId: 'test-user', action: 'Login error', timestamp: 200 },
     ]));
 
     database.set.mockImplementation((_ref, value) => {
-      if (value.action === 'flaky_entry') {
+      if (value.action === 'Login error') {
         return Promise.reject(new Error('Network request failed'));
       }
       return Promise.resolve();
@@ -154,14 +155,14 @@ describe('enhancedLogger', () => {
     expect(result).toBe(false);
     const remaining = JSON.parse(await AsyncStorage.getItem('userInteractionLog'));
     expect(remaining).toHaveLength(1);
-    expect(remaining[0].action).toBe('flaky_entry');
+    expect(remaining[0].action).toBe('Login error');
   });
 
   test('getLocalLogs returns stored logs', async () => {
     const AsyncStorage = require('@react-native-async-storage/async-storage').default;
     const logs = [
-      { action: 'action1', timestamp: 100, level: 'INFO' },
-      { action: 'action2', timestamp: 200, level: 'ERROR' },
+      { carerId: 'test-user', action: 'action1', timestamp: 100, level: 'INFO' },
+      { carerId: 'test-user', action: 'action2', timestamp: 200, level: 'ERROR' },
     ];
     await AsyncStorage.setItem('userInteractionLog', JSON.stringify(logs));
 
@@ -182,5 +183,43 @@ describe('enhancedLogger', () => {
 
     const result = await getLocalLogs();
     expect(result).toHaveLength(0);
+  });
+});
+
+describe('account-safe diagnostics', () => {
+  beforeEach(() => jest.resetModules());
+  test('drops cross-account, unowned, and free-text events and strips arbitrary nested metadata', async () => {
+    const storage = require('@react-native-async-storage/async-storage').default;
+    const database = require('firebase/database');
+    const { syncLogsToFirebase, getLocalLogs } = require('../utils/enhancedLogger');
+    const entry = { carerId: 'test-user', action: 'User logged in', timestamp: 1 };
+    await storage.setItem('userInteractionLog', JSON.stringify([
+      { ...entry, carerId: 'other' }, { ...entry, carerId: null },
+      { ...entry, action: 'private words' }, { ...entry, error: 'private words', deviceInfo: { private: true } },
+    ]));
+    expect(await getLocalLogs()).toHaveLength(2);
+    await syncLogsToFirebase();
+    expect(database.set).toHaveBeenCalledTimes(2);
+    expect(database.set.mock.calls[0][1]).toEqual({ ...entry, synced: true, syncTimestamp: 'SERVER_TIMESTAMP' });
+  });
+
+  test('account switch while awaiting connectivity prevents upload', async () => {
+    const storage = require('@react-native-async-storage/async-storage').default;
+    const { auth } = require('../../firebaseConfig');
+    const { syncLogsToFirebase } = require('../utils/enhancedLogger');
+    await storage.setItem('userInteractionLog', JSON.stringify([{ carerId: 'test-user', action: 'User logged in', timestamp: 1 }]));
+    const pending = syncLogsToFirebase();
+    auth.currentUser = { uid: 'other' };
+    expect(await pending).toBe(false);
+    expect(require('firebase/database').set).not.toHaveBeenCalled();
+  });
+
+  test('successful immediate upload is not duplicated by next failure', async () => {
+    const { logEvent, getLocalLogs } = require('../utils/enhancedLogger');
+    const { push } = require('firebase/database');
+    await logEvent('User logged in');
+    push.mockRejectedValueOnce(new Error('offline'));
+    await logEvent('Login error');
+    expect((await getLocalLogs()).map(item => item.action)).toEqual(['Login error']);
   });
 });

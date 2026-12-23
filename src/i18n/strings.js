@@ -59,7 +59,7 @@ const STRINGS = {
     close: 'Close',
     moreActions: 'More actions',
     moreActionsLabel: 'More actions: favourites, history, show on screen, camera, voice style',
-    speechUnavailable: 'No speech voice responded. Your message is still on screen. Check that a text-to-speech voice is installed in your device settings.',
+    speechUnavailable: 'Speech unavailable. Try Show. In Android Settings, search for Text-to-speech, choose your engine and install voice data.',
     speechFailed: 'Speech stopped with an error. Your message is still on screen. Tap Speak to try again.',
 
     // Quick Repair
@@ -90,6 +90,7 @@ const STRINGS = {
     scanning: 'Scanning',
     startScanning: 'Start switch scanning',
     stopScanning: 'Stop switch scanning',
+    stopScanShort: 'Stop scan',
     scanNext: 'Next',
     scanSelect: 'Select',
     scanSlower: 'Slower',
@@ -185,6 +186,7 @@ const STRINGS = {
     scanning: 'Escaneando',
     startScanning: 'Iniciar escaneo',
     stopScanning: 'Detener escaneo',
+    stopScanShort: 'Detener',
     scanNext: 'Siguiente',
     scanSelect: 'Seleccionar',
     scanSlower: 'Más lento',

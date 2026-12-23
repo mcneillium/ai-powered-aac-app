@@ -13,16 +13,17 @@ import { getPalette } from '../theme';
 import { speak, stop, buildSpeechOptions, subscribeSpeechStatus } from '../services/speechService';
 import { getHomePage, getPage } from '../data/coreVocabulary';
 import {
-  suggestNext, learnFromSpoken, suggestionAccepted, subscribePrediction, setLearningEnabled,
+  suggestNext, learnFromSpoken, subscribePrediction, setLearningEnabled,
 } from '../services/suggestionEngine';
 import { useScrollToTopOnChange } from '../hooks/useScrollToTopOnChange';
 import { suggestionChipFit } from '../utils/suggestionChipFit';
 import { saveSentenceDraft, takeSentenceDraftAfterFontChange } from '../services/sentenceDraft';
+import { subscribeBoardReset } from '../services/localData';
+import { consumeWorkspaceReturn } from '../services/conversation-workspace';
 import { t } from '../i18n/strings';
 import {
   recordWordSelection,
   recordSentenceSpoken,
-  recordFailedSearch,
 } from '../services/aiProfileStore';
 import {
   loadSentenceHistory,
@@ -41,9 +42,9 @@ import { getAACPhraseSuggestions } from '../services/vertexAISuggestions';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { setQuickPhrasesButtonHidden } from '../components/QuickRepairOverlay';
 import {
-  setScanItems, setScanMode, setScanSpeed, getScanState,
+  ownsBoardScan, setScanItems, setScanMode, setScanSpeed, getScanState,
   onScanChange, onScanSelect, startScan, stopScan,
-  cleanup as cleanupScan,
+  cleanup as cleanupScan, handleScanKeyEvent,
 } from '../services/switchScanService';
 
 /**
@@ -122,7 +123,21 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
     () => buildSpeechOptions(settings, voicePreset),
     [settings, voicePreset]
   );
-  const say = useCallback((text) => speak(text, speechOptions), [speechOptions]);
+  // Word feedback is separate so the final word never consumes a Speak tap.
+  const previewWord = useCallback((text) => speak(text, speechOptions), [speechOptions]);
+  const messageActive = useRef(false);
+  const [speaking, setSpeaking] = useState(false);
+  const say = useCallback((text) => {
+    if (!text?.trim()) return;
+    messageActive.current = true;
+    setSpeaking(true);
+    setLastSpoken(text);
+    return speak(text, {
+      ...speechOptions,
+      // A late native start can race timeout cancellation. Keep Stop usable.
+      onLateStart: () => { messageActive.current = true; setSpeaking(true); },
+    });
+  }, [speechOptions]);
 
   // Tell the user (once, non-blocking) when speech could not be produced.
   // The message itself stays on screen, so communication can continue by
@@ -143,22 +158,26 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
     return () => { unsubscribe(); clearTimeout(timer); };
   }, []);
 
+  const session = useRef(0);
   // Load saved messages and favourites. Re-read when the board comes back into view: the tab stays mounted, and
   // "Delete my data" (or an edit on another screen) changes the stores.
   useEffect(() => {
     if (!isFocused) return;
-    loadSentenceHistory().then((h) => setHistory([...h]));
-    loadFavourites().then((f) => setFavourites([...f]));
+    const current = session.current;
+    loadSentenceHistory().then((h) => { if (current === session.current) setHistory([...h]); });
+    loadFavourites().then((f) => { if (current === session.current) setFavourites([...f]); });
   }, [isFocused]);
 
   // Changing the system font size reloads the app in place (Android); bring
   // back the sentence and page the user had, then keep the draft current.
+  const resumeAtMount = useRef(settings.resumeDraft === true);
   const [draftReady, setDraftReady] = useState(false);
   useEffect(() => {
     let alive = true;
-    takeSentenceDraftAfterFontChange()
+    const current = session.current;
+    takeSentenceDraftAfterFontChange({ resume: resumeAtMount.current })
       .then((draft) => {
-        if (!alive || !draft) return;
+        if (!alive || !draft || current !== session.current) return;
         setSentenceWords((prev) => (prev.length > 0 ? prev : draft.words));
         if (draft.pageId !== 'home' && getPage(draft.pageId)) setCurrentPageId(draft.pageId);
       })
@@ -173,6 +192,13 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
   // Scan order: vocab grid first (main communication), then suggestions, then actions last.
   // This puts the most-used items at the start of the scan cycle.
   const scanItemList = useRef([]);
+  const scanOwner = useRef({ items: scanItemList, enabled: false });
+  scanOwner.current.enabled = isFocused && scanActive;
+  useEffect(() => {
+    if (isFocused || !scanActive) return;
+    stopScan();
+    setScanActive(false);
+  }, [isFocused, scanActive]);
   const extraActionsRef = useRef(extraActions);
   extraActionsRef.current = extraActions;
   const extraActionKey = extraActions.map(a => a.id).join(',');
@@ -203,17 +229,20 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
       ...extraActionsRef.current.map(a => ({ type: 'action', id: a.id, label: a.label })),
     ];
     scanItemList.current = [...vocabItems, ...suggItems, ...actionItems];
-    if (scanActive) {
+    if (scanActive && isFocused && ownsBoardScan(scanOwner.current)) {
       setScanItems(scanItemList.current);
+      if (getScanState().currentIndex < 0) startScan();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentPage, suggestions, scanActive, extraActionKey]);
+  }, [currentPage, suggestions, scanActive, extraActionKey, isFocused]);
 
   // Register scan callbacks once — use refs to avoid stale closures
   useEffect(() => {
+    const owner = scanOwner.current;
+    owner.detached = false;
     onScanChange(({ currentIndex, isRunning }) => {
       setScanFocusIndex(isRunning ? currentIndex : -1);
-    });
+    }, owner);
     onScanSelect(({ item }) => {
       if (!item) return;
       if (item.type === 'action') {
@@ -228,8 +257,27 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
         suggestionPressRef.current?.(item.word);
       }
     });
-    return () => { cleanupScan(); };
+    return () => { owner.detached = true; cleanupScan(); };
   }, []);
+
+  useEffect(() => {
+    if (!isFocused || !scanActive || typeof document === 'undefined') return undefined;
+    const onKeyDown = event => {
+      if (document.querySelector('dialog[open]')) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+          event.isComposing || event.target?.isContentEditable ||
+          /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName)) return;
+      if (event.repeat && [' ', 'Space', 'Enter', 'ArrowRight', 'ArrowDown'].includes(event.key)) {
+        event.preventDefault();
+        event.stopPropagation();
+      } else if (handleScanKeyEvent(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [isFocused, scanActive]);
 
   // Initialize scan service from persisted settings
   useEffect(() => {
@@ -241,6 +289,7 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
 
   const toggleScan = useCallback(() => {
     if (scanActive) {
+      scanOwner.current.enabled = false;
       stopScan();
       setScanActive(false);
     } else {
@@ -255,7 +304,7 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
   const changeScanMode = useCallback((newMode) => {
     setScanMode(newMode);
     updateSettings({ scanMode: newMode });
-    if (scanActive) {
+    if (scanActive && ownsBoardScan(scanOwner.current)) {
       stopScan();
       setScanItems(scanItemList.current);
       startScan();
@@ -267,7 +316,7 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
     const newSpeed = Math.max(500, Math.min(5000, state.scanSpeed + delta));
     setScanSpeed(newSpeed);
     updateSettings({ scanSpeed: newSpeed });
-    if (scanActive) {
+    if (scanActive && ownsBoardScan(scanOwner.current)) {
       stopScan();
       setScanItems(scanItemList.current);
       startScan();
@@ -354,6 +403,11 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
     });
   }, []);
 
+  useFocusEffect(useCallback(() => {
+    const returned = consumeWorkspaceReturn();
+    if (returned !== null) replaceSentence(returned.split(' '));
+  }, [replaceSentence]));
+
   const addWords = useCallback((words) => {
     setUndoWords(null);
     setSentenceWords(prev => [...prev, ...words]);
@@ -361,14 +415,11 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
 
   // Taps never train anything: a word that is later deleted must not be
   // learned. Learning happens when a message is spoken (speakSentence).
-  const addWord = useCallback((label, wasSuggestion = false) => {
+  const addWord = useCallback((label) => {
     setUndoWords(null);
-    setSentenceWords(prev => {
-      if (wasSuggestion && aiEnabled) suggestionAccepted(label, prev);
-      return [...prev, label];
-    });
-    if (speakWordsOnTap) say(label);
-  }, [aiEnabled, say, speakWordsOnTap]);
+    setSentenceWords(prev => [...prev, label]);
+    if (speakWordsOnTap) previewWord(label);
+  }, [previewWord, speakWordsOnTap]);
 
   const handleButtonPress = useCallback((button) => {
     if (button.navigateTo) {
@@ -376,11 +427,11 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
     } else if (button.multiWord) {
       // Sentence starters: add all words at once, speak the phrase
       addWords(button.label.split(' '));
-      if (speakWordsOnTap) say(button.label);
+      if (speakWordsOnTap) previewWord(button.label);
     } else {
       addWord(button.label);
     }
-  }, [navigateToPage, addWord, addWords, say, speakWordsOnTap]);
+  }, [navigateToPage, addWord, addWords, previewWord, speakWordsOnTap]);
 
   // Suggestions are only ever added on an explicit tap — never automatically.
   const handleSuggestionPress = useCallback((word) => {
@@ -388,17 +439,42 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
     const words = word.split(' ');
     if (words.length > 1) {
       addWords(words);
-      if (speakWordsOnTap) say(word);
+      if (speakWordsOnTap) previewWord(word);
     } else {
-      addWord(word, true);
+      addWord(word);
     }
-  }, [addWord, addWords, say, speakWordsOnTap]);
+  }, [addWord, addWords, previewWord, speakWordsOnTap]);
+
+  // Touch and scanning share a single action, including before the next render.
+  useEffect(() => subscribeSpeechStatus(status => {
+    if (!status.speaking) {
+      messageActive.current = false;
+      setSpeaking(false);
+    }
+  }), []);
+  useEffect(() => subscribeBoardReset(() => {
+    session.current++;
+    messageActive.current = false;
+    stop();
+    setSpeaking(false);
+    setSentenceWords([]);
+    setUndoWords(null);
+    setLastSpoken('');
+    setHistory([]);
+    setFavourites([]);
+    setSuggestions([]);
+    setDisplayMode(null);
+    setShowFinder(false);
+    setShowHistory(false);
+    setShowFavourites(false);
+    setShowMore(false);
+    goHome();
+  }), [goHome]);
 
   const speakSentence = useCallback(async () => {
     const text = sentenceWords.join(' ');
     if (text.trim()) {
       say(text);
-      setLastSpoken(text);
       if (aiEnabled) {
         // Only spoken messages are evidence of what the user means to say.
         learnFromSpoken(sentenceWords);
@@ -411,6 +487,19 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
       setHistory([...getSentenceHistory()]);
     }
   }, [sentenceWords, aiEnabled, say, modelling]);
+
+  const speakOrStop = useCallback(() => {
+    if (!messageActive.current) return speakSentence();
+    messageActive.current = false;
+    setSpeaking(false);
+    return stop();
+  }, [speakSentence]);
+
+  // Repeat is deliberately independent of the draft and does not train twice.
+  const repeatLast = useCallback(() => {
+    if (messageActive.current) return speakOrStop();
+    if (lastSpoken) return say(lastSpoken);
+  }, [lastSpoken, say, speakOrStop]);
 
   const removeLastWord = useCallback(() => {
     setSentenceWords(prev => {
@@ -436,7 +525,7 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
   }, [undoWords]);
 
   // Keep the scan-select refs pointing at the latest callbacks.
-  useEffect(() => { speakRef.current = speakSentence; }, [speakSentence]);
+  useEffect(() => { speakRef.current = speakOrStop; }, [speakOrStop]);
   useEffect(() => { backspaceRef.current = removeLastWord; }, [removeLastWord]);
   useEffect(() => { clearRef.current = clearSentence; }, [clearSentence]);
   useEffect(() => { undoRef.current = undo; }, [undo]);
@@ -446,7 +535,6 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
   const repeatFromHistory = useCallback((text) => {
     replaceSentence(text.split(' '));
     say(text);
-    setLastSpoken(text);
     if (!modelling) {
       incrementSpeakCount(text)
         .then(() => setHistory([...getSentenceHistory()]))
@@ -486,7 +574,6 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
   const speakFavourite = useCallback((phrase) => {
     replaceSentence(phrase.split(' '));
     say(phrase);
-    setLastSpoken(phrase);
     if (!modelling) {
       addSentenceToHistory(phrase)
         .then(() => setHistory([...getSentenceHistory()]))
@@ -507,10 +594,8 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
     else if (pageId !== currentPageId) navigateToPage(pageId);
   }, [goHome, navigateToPage, currentPageId]);
 
-  const handleFinderNoResults = useCallback((term) => {
-    // Helps caregivers spot missing vocabulary (stays on-device).
-    if (aiEnabled) recordFailedSearch(term).catch(() => {});
-  }, [aiEnabled]);
+  // A search is not a message. Do not persist failed terms.
+  const handleFinderNoResults = undefined;
 
   const numColumns = settings.gridSize || 4;
   const currentSentenceText = sentenceWords.join(' ').trim();
@@ -593,11 +678,11 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
     addWord,
     handleButtonPress,
     handleSuggestionPress,
-    speakSentence,
+    speakSentence, speakOrStop, speaking,
     removeLastWord,
     clearSentence,
     undo,
-    repeatFromHistory,
+    repeatLast, repeatFromHistory,
     handleToggleFavourite,
     confirmRemoveFavourite,
     speakFavourite,

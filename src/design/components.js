@@ -15,6 +15,7 @@ import { usePaper } from './usePaper';
 import { getCategoryColors, space, type, touch, motion } from './tokens';
 import { fitLabelSize, fitTileLabel } from './fitLabel';
 import { getScanState, advanceScan, selectCurrent } from '../services/switchScanService';
+import { closeUnlessTyping } from '../services/keyboardBack';
 
 /** Press feedback: a quick scale-down (skipped with reduced motion). */
 function usePressScale(reduceMotion) {
@@ -274,12 +275,12 @@ export function SuggestionChip({ word, reason, onPress, onLongPress, focused, ma
 }
 
 /** Bottom sheet with a title and an always-visible Close button. */
-export function Sheet({ visible, onClose, title, subtitle, children, scroll = true, footer, closeFocused = false, scanning = false }) {
+export function Sheet({ bodyRef, keyboardShouldPersistTaps, visible, onClose, title, subtitle, children, scroll = true, footer, closeFocused = false, scanning = false }) {
   const { c, r } = usePaper();
   const insets = useSafeAreaInsets();
   const Body = scroll ? ScrollView : View;
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={closeUnlessTyping(onClose)} statusBarTranslucent>
       <View style={[styles.scrim, { backgroundColor: c.scrim }]}>
         <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
         <View
@@ -293,7 +294,7 @@ export function Sheet({ visible, onClose, title, subtitle, children, scroll = tr
             </View>
             <ActionButton icon="close" a11yLabel={`Close ${title}`} onPress={onClose} size={touch.min} focused={closeFocused} />
           </View>
-          <Body style={scroll ? { flexGrow: 0 } : { flex: 0 }} contentContainerStyle={scroll ? { paddingBottom: space.md } : undefined}>
+          <Body ref={bodyRef} {...(scroll && keyboardShouldPersistTaps ? { keyboardShouldPersistTaps } : {})} style={scroll ? { flexGrow: 0 } : { flex: 0 }} contentContainerStyle={scroll ? { paddingBottom: space.md } : undefined}>
             {children}
           </Body>
           {footer}

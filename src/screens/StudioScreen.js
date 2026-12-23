@@ -6,6 +6,7 @@
 // - Learning: off until enabled; plain-language explanation, reset
 // - Protect: optional lock against accidental changes (never locks the board)
 
+import { reportWordSaveFailure, removeWordAndPhoto } from './wordEdits';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View, Text, ScrollView, TextInput, StyleSheet, Alert, Pressable, Platform,
@@ -13,6 +14,7 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { deleteLearnedData } from '../services/localData';
+import { getHomePage } from '../data/coreVocabulary';
 import { useSettings } from '../contexts/SettingsContext';
 import { MODE_DESCRIPTIONS } from '../contexts/experience';
 import { usePaper } from '../design/usePaper';
@@ -23,9 +25,9 @@ import {
   getSymbolState, subscribeSymbols, loadSymbolState, downloadSymbols, deleteSymbols, symbolCount,
 } from '../services/symbolStore';
 import {
-  loadCustomVocab, getCustomVocab, addCustomVocabItem, removeCustomVocabItem,
+  loadCustomVocab, getCustomVocab, addCustomVocabItem,
 } from '../services/customVocabStore';
-import { saveTilePhoto, removeTilePhoto, getTilePhoto } from '../services/tilePhotoStore';
+import { saveTilePhoto, getTilePhoto, tilePhotoGeneration } from '../services/tilePhotoStore';
 import { searchVocabulary } from '../data/coreVocabulary';
 import { getLearningStats, setLearningEnabled } from '../services/suggestionEngine';
 
@@ -72,6 +74,7 @@ export default function StudioScreen() {
   const [draft, setDraft] = useState('');
   const [category, setCategory] = useState('noun');
   const [photo, setPhoto] = useState(null);
+  const [photoGeneration, setPhotoGeneration] = useState(null);
   const [photoNote, setPhotoNote] = useState(null);
   const refreshWords = useCallback(async () => { await loadCustomVocab(); setWords([...getCustomVocab()]); }, []);
   useEffect(() => { refreshWords(); }, [refreshWords]);
@@ -79,6 +82,7 @@ export default function StudioScreen() {
   useEffect(() => { if (suggested && CATEGORIES.some((x) => x.value === suggested)) setCategory(suggested); }, [suggested]);
 
   const pick = async (fromCamera) => {
+    const generation = tilePhotoGeneration();
     setPhotoNote(null);
     try {
       // Only the camera needs a permission. The system photo picker does not
@@ -93,19 +97,26 @@ export default function StudioScreen() {
       }
       const opts = { mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.6 };
       const res = fromCamera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
-      if (!res.canceled && res.assets && res.assets[0]) setPhoto(res.assets[0].uri);
+      if (generation !== tilePhotoGeneration()) return;
+      if (!res.canceled && res.assets && res.assets[0]) { setPhoto(res.assets[0].uri); setPhotoGeneration(generation); }
     } catch {
       setPhotoNote('The photo could not be opened. Try another one, or save the tile without a photo.');
     }
   };
 
   const saveWord = async () => {
-    const entry = await addCustomVocabItem(draft, category, 'manual');
+    let entry;
+    try {
+      entry = await addCustomVocabItem(draft, category, 'manual');
+    } catch {
+      reportWordSaveFailure();
+      return;
+    }
     if (!entry) {
       Alert.alert('Word not added', 'That word is empty or already on your board.');
       return;
     }
-    if (photo) await saveTilePhoto(entry.id, photo).catch(() => setPhotoNote('The tile was saved without its photo.'));
+    if (photo) await saveTilePhoto(entry.id, photo, photoGeneration).catch(() => setPhotoNote('The tile was saved without its photo.'));
     setDraft(''); setPhoto(null);
     refreshWords();
   };
@@ -113,7 +124,7 @@ export default function StudioScreen() {
   const removeWord = (item) => {
     Alert.alert('Remove word', `Remove “${item.word}” from your board?`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: async () => { await removeCustomVocabItem(item.id); await removeTilePhoto(item.id); refreshWords(); } },
+      { text: 'Remove', style: 'destructive', onPress: () => removeWordAndPhoto(item.id, refreshWords) },
     ]);
   };
 
@@ -127,17 +138,25 @@ export default function StudioScreen() {
   const confirmReset = () => {
     Alert.alert('Delete what Voice has learned?', 'Suggestions go back to the starting set. Your words, favourites and history are not affected.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: async () => { await deleteLearnedData(); updateSettings({ learningCarriedOver: false }); setStats(getLearningStats()); } },
+      { text: 'Delete', style: 'destructive', onPress: async () => { try {
+          await deleteLearnedData();
+        } catch {
+          Alert.alert('Deletion incomplete', 'Some learning may remain. Please try again.');
+          return;
+        }
+        updateSettings({ learningCarriedOver: false }); setStats(getLearningStats()); } },
     ]);
   };
 
   const mode = settings.uiMode === 'child' ? 'child' : 'adult';
   const previewButton = { id: 'preview', label: draft.trim() || 'your word', category, imageUri: photo || undefined };
 
+  const [gridPreview, setGridPreview] = useState(null);
+  const [previousGrid, setPreviousGrid] = useState(null);
   const segment = (label, key, options, help) => (
     <View style={styles.block}>
       <Text style={[type.heading, { color: c.ink, fontSize: 16, marginBottom: 6 }]}>{label}</Text>
-      <Segmented label={label} value={settings[key]} options={options} onChange={(v) => updateSettings({ [key]: v })} />
+      <Segmented label={label} value={settings[key]} options={options} onChange={(v) => key === 'gridSize' ? setGridPreview(v) : updateSettings({ [key]: v })} />
       {help ? <Text style={[type.body, { color: c.inkSoft, marginTop: 4 }]}>{help}</Text> : null}
     </View>
   );
@@ -178,17 +197,39 @@ export default function StudioScreen() {
           ], sym.downloaded ? null : 'Built-in pictures show now. Download picture symbols below for more detailed ones.')}
           {segment('Colours', 'theme', [{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'highContrast', label: 'High contrast' }])}
           <SwitchRow label="Speak each word" description="Say a word aloud as you add it." value={settings.speakWordsOnTap !== false} onValueChange={(v) => updateSettings({ speakWordsOnTap: v })} />
-          <SwitchRow label="Show suggestions" description="A row of suggested next words. They are never added for you." value={settings.predictionEnabled !== false} onValueChange={(v) => updateSettings({ predictionEnabled: v })} />
+          <SwitchRow label="Resume my message" description="Reopen a draft for up to two minutes on this device. Clear removes it. Leave off on shared devices." value={settings.resumeDraft === true} onValueChange={v => updateSettings({ resumeDraft: v })} />
+          <SwitchRow label="Show suggestions"  description="A row of suggested next words. They are never added for you." value={settings.predictionEnabled !== false} onValueChange={(v) => updateSettings({ predictionEnabled: v })} />
         </Card>
 
         <Card title="Board layout" caption="Shared by both modes, so a word is in the same place in Child and Adult.">
           {segment('Text size', 'textScale', [{ value: 1, label: 'Standard' }, { value: 1.25, label: 'Large' }, { value: 1.5, label: 'Extra large' }])}
           {segment('Words per row', 'gridSize', [{ value: 3, label: '3' }, { value: 4, label: '4' }, { value: 5, label: '5' }], 'Changing this moves words to new places. Change it rarely.')}
+          {gridPreview && gridPreview !== settings.gridSize ? (
+            <View>
+              <Text style={[type.body, { color: c.ink }]}>Preview · {gridPreview} words per row</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginVertical: space.sm }}>
+                {getHomePage().buttons.slice(0, gridPreview * 2).map(item => (
+                  <Text key={item.id} style={{ width: (100 / gridPreview) + '%', color: c.ink, textAlign: 'center', paddingVertical: space.md, borderWidth: 1, borderColor: c.line }}>{item.label}</Text>
+                ))}
+              </View>
+              <ActionButton label="Use this layout" onPress={() => {
+                setPreviousGrid(settings.gridSize);
+                updateSettings({ gridSize: gridPreview });
+                setGridPreview(null);
+              }} />
+              <ActionButton label="Keep current layout" onPress={() => setGridPreview(null)} />
+            </View>
+          ) : previousGrid ? (
+            <ActionButton label="Undo grid change" onPress={() => {
+              updateSettings({ gridSize: previousGrid });
+              setPreviousGrid(null);
+            }} />
+          ) : null}
           {segment('Layout', 'boardLayout', [{ value: 'studio', label: 'New' }, { value: 'classic', label: 'Classic' }], 'Classic is the familiar board from earlier versions. Your words and messages are the same in both.')}
           {segment('Message and controls', 'controlsPosition', [{ value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom (one hand)' }])}
         </Card>
 
-        <Card title="Picture symbols" caption={`ARASAAC pictograms for ${symbolCount()} board words. Downloaded once to this phone (about 1 MB), then they work offline. Nothing about you is sent.`}>
+        <Card title="Picture symbols" caption={`ARASAAC pictograms for ${symbolCount()} board words. Downloaded once to this phone (about 1 MB), then they work offline. The symbol server receives image requests and network information.`}>
           {progress ? (
             <Text style={[type.body, { color: c.ink }]} accessibilityLiveRegion="polite">Downloading {progress.done} of {progress.total}…</Text>
           ) : sym.downloaded ? (
@@ -244,7 +285,7 @@ export default function StudioScreen() {
         <Card title="Learning">
           <SwitchRow
             label="Learn from my messages"
-            description={settings.learningCarriedOver && settings.personalLearning === true ? "On because it was on in your earlier version of Voice; phrases you used repeatedly were kept. Turn it off here at any time. When on, Voice counts the words you use together in messages you speak, on this phone, to improve suggestions." : "Off until you turn it on. When on, Voice counts which words you use together in messages you speak, on this phone, to improve suggestions. If you sign in, this choice applies on your other devices too."}
+            description={settings.learningCarriedOver && settings.personalLearning === true ? "On because it was on in your earlier version of Voice; phrases you used repeatedly were kept. Turn it off here at any time. When on, Voice counts the words you use together in messages you speak, on this phone, to improve suggestions." : "Off until you turn it on. When on, Voice counts which words you use together in messages you speak, on this phone, to improve suggestions. This choice applies only on this device."}
             value={settings.personalLearning === true}
             onValueChange={toggleLearning}
           />
@@ -255,6 +296,7 @@ export default function StudioScreen() {
             What is kept: words, word pairs and whole messages you speak (to suggest them again), when you last used a word, the times of day you use Voice, and searches that found nothing. Not kept: taps you delete, modelling sessions, or anything when learning is off. Long-press a suggestion on the board to stop it appearing.
           </Text>
           <ListRow icon="sparkles-outline" text="See what Voice has learned" meta="forget words, undo hidden suggestions" onPress={() => navigation.navigate('Learned')} />
+          <ListRow icon="analytics-outline" text="How suggestions learn" meta="Learning status and a private demonstration" onPress={() => navigation.navigate('PredictionDiagnostics')} />
           <ActionButton icon="trash-outline" label="Delete what Voice has learned" variant="danger" onPress={confirmReset} size={touch.min} style={{ marginTop: space.md }} />
         </Card>
 
@@ -268,6 +310,8 @@ export default function StudioScreen() {
         </Card>
 
         <Card title="More">
+          <ListRow icon="images-outline" text="My scenes and communication tools" onPress={() => navigation.navigate('CommunicationTools')} />
+          <ListRow icon="print-outline" text="Export or print my board" onPress={() => navigation.navigate('PortableBoard')} />
           <ListRow icon="settings-outline" text="All settings (voice, speech, scanning)" onPress={() => navigation.navigate('Settings')} />
           <ListRow icon="text-outline" text="Sentence builder" onPress={() => navigation.navigate('Sentence')} />
           <ListRow icon="happy-outline" text="Feelings" onPress={() => navigation.navigate('Emotion')} />

@@ -1,0 +1,21 @@
+{
+  "$owner": {
+    ".read": "auth != null && auth.uid === $owner && auth.token.firebase.sign_in_provider !== 'anonymous'",
+    ".write": "auth != null && auth.uid === $owner && !newData.exists()",
+    "$helper": {
+      ".read": "auth != null && auth.uid === $helper && auth.token.firebase.sign_in_provider !== 'anonymous' && data.exists()",
+      ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && $helper !== $owner && ((auth.uid === $owner && !data.exists() && newData.hasChild('inviteId') && !newData.hasChild('confirmedId') && !newData.hasChild('proposal')) || (!newData.exists() && (auth.uid === $owner || auth.uid === $helper)))",
+      "inviteId": { ".validate": "newData.isString() && newData.val().matches(/^[a-zA-Z0-9_-]{16,64}$/)" },
+      "confirmedId": {
+        ".write": "auth != null && auth.uid === $helper && auth.token.firebase.sign_in_provider !== 'anonymous' && !data.exists() && newData.isString() && newData.val() === data.parent().child('inviteId').val()"
+      },
+      "proposal": {
+        ".write": "auth != null && auth.uid === $helper && auth.token.firebase.sign_in_provider !== 'anonymous' && !data.exists() && newData.hasChildren(['inviteId','word']) && newData.child('inviteId').isString() && newData.child('inviteId').val() === data.parent().child('confirmedId').val()",
+        "word": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 100" },
+        "inviteId": { ".validate": "newData.isString()" },
+        "$other": { ".validate": false }
+      },
+      "$other": { ".validate": false }
+    }
+  }
+}

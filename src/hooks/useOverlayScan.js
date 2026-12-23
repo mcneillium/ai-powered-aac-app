@@ -38,16 +38,17 @@ export function useOverlayScan(active, items) {
     return () => {
       taken.current = false;
       setFocusedId(null);
-      restoreScanContext(saved);
+      // A user may have stopped scanning from inside More.
+      restoreScanContext(saved, { resume: getScanState().isRunning });
     };
   }, [active]);
 
   // Keep the scan list in step with the sheet's content (e.g. a new
   // situation chosen in Phrases) without restarting from scratch needlessly.
   useEffect(() => {
-    if (!active || !taken.current) return;
+    if (!active || !taken.current || !getScanState().isRunning) return;
     setScanItems(itemsRef.current);
-    if (!getScanState().isRunning) startScan();
+    if (getScanState().currentIndex < 0) startScan();
   }, [active, idKey]);
 
   return focusedId;

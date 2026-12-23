@@ -1,8 +1,8 @@
 // Cloud settings must never replace saved local settings with empty values.
+import { mergeRemoteSettings, toCloudSettings } from '../contexts/SettingsContext';
 jest.mock('../../firebaseConfig', () => ({ db: null, auth: null, isFirebaseAvailable: () => false }));
 jest.mock('firebase/database', () => ({ ref: jest.fn(), onValue: jest.fn(), set: jest.fn() }));
 jest.mock('firebase/auth', () => ({ onAuthStateChanged: jest.fn(), signInAnonymously: jest.fn() }));
-import { mergeRemoteSettings, toCloudSettings } from '../contexts/SettingsContext';
 
 describe('mergeRemoteSettings', () => {
   const local = { theme: 'dark', speechRate: 0.5, textScale: 1.5, compactLayout: true };
@@ -58,4 +58,17 @@ describe('Voice 2 board choice across devices', () => {
     const merged = mergeRemoteSettings(local, { modeProfiles: { child: { gridSize: 4 }, adult: { gridSize: 5 } } });
     expect(merged.modeProfiles).toEqual({ child: { gridSize: 4, textScale: 1.25 }, adult: { gridSize: 5 } });
   });
+});
+
+test('remote updates cannot change a chosen board, sharing preferences, or word placement', () => {
+  const local = { boardLayout: 'studio', gridSize: 3, boardLayoutSource: 'chosen', controlsPosition: 'top',
+    speakWordsOnTap: false, editLock: true, resumeDraft: false };
+  expect(mergeRemoteSettings(local, { boardLayout: 'classic', gridSize: 5, controlsPosition: 'bottom',
+    speakWordsOnTap: true, editLock: false, resumeDraft: true })).toEqual(local);
+});
+
+test('a fresh device can adopt an account grid only once', () => {
+  const first = mergeRemoteSettings({boardLayoutSource: 'new-install'}, {boardLayout: 'studio', gridSize: 4});
+  expect(first.gridSize).toBe(4);
+  expect(mergeRemoteSettings(first, {boardLayout: 'classic', gridSize: 2})).toEqual(first);
 });

@@ -27,7 +27,7 @@ export default function WelcomeSheet({ onDone }) {
   };
 
   return (
-    <Sheet visible={visible} onClose={finish} title="Welcome to Voice" subtitle="You can start talking straight away. Everything works on this device, without an account.">
+    <Sheet visible={visible} onClose={finish} title="Welcome to Voice" subtitle="You can start talking straight away. Use the board without an account. Online features are optional.">
       <Text style={[type.caption, { color: c.inkSoft, marginBottom: space.sm }]} accessibilityRole="header">HOW SHOULD VOICE LOOK? (OPTIONAL)</Text>
       <View style={styles.row}>
         {['child', 'adult'].map((m) => {

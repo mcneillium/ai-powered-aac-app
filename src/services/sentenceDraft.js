@@ -4,11 +4,10 @@
 // text measured at the old font scale and cuts it off; the reload re-lays the
 // UI out at the new scale, and this restores the sentence and page afterwards.
 //
-// A draft is only restored when the font scale differs from when it was saved
-// and it is recent, so an ordinary later launch starts with an empty sentence
-// exactly as before.
+// Same-size recovery is opt-in on this device and uses the same short expiry.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { PixelRatio } from 'react-native';
+import { isAccountDeletionPaused, accountDataGeneration, trackAccountDataOperation } from './accountDeletionBarrier';
 
 export const DRAFT_KEY = 'voice.sentenceDraft.v1';
 export const RESTORE_WINDOW_MS = 2 * 60 * 1000;
@@ -17,13 +16,18 @@ export async function saveSentenceDraft(words, pageId, {
   now = Date.now(),
   fontScale = PixelRatio.getFontScale(),
 } = {}) {
+  if (isAccountDeletionPaused()) return;
   try {
-    await AsyncStorage.setItem(DRAFT_KEY, JSON.stringify({
+    if (!Array.isArray(words) || !words.length) {
+      await trackAccountDataOperation(AsyncStorage.removeItem(DRAFT_KEY));
+      return;
+    }
+    await trackAccountDataOperation(AsyncStorage.setItem(DRAFT_KEY, JSON.stringify({
       words: Array.isArray(words) ? words : [],
       pageId: typeof pageId === 'string' ? pageId : 'home',
       fontScale,
       savedAt: now,
-    }));
+    })));
   } catch {
     // A draft is a convenience; never let it affect communication.
   }
@@ -33,10 +37,16 @@ export async function saveSentenceDraft(words, pageId, {
  * Returns { words, pageId } if the app was reloaded because the font scale
  * changed, otherwise null. The stored draft is consumed either way.
  */
-export async function takeSentenceDraftAfterFontChange({
+export function takeSentenceDraftAfterFontChange(options = {}) {
+  return trackAccountDataOperation(consumeSentenceDraft(options));
+}
+
+async function consumeSentenceDraft({
+  resume = false,
   now = Date.now(),
   fontScale = PixelRatio.getFontScale(),
 } = {}) {
+  const accountGeneration = accountDataGeneration();
   let draft = null;
   try {
     const raw = await AsyncStorage.getItem(DRAFT_KEY);
@@ -49,9 +59,10 @@ export async function takeSentenceDraftAfterFontChange({
   } catch {
     // ignore
   }
+  if (isAccountDeletionPaused() || accountGeneration !== accountDataGeneration()) return null;
   if (!draft || !Array.isArray(draft.words) || draft.words.length === 0) return null;
   if (!draft.words.every((w) => typeof w === 'string')) return null;
-  if (typeof draft.savedAt !== 'number' || now - draft.savedAt > RESTORE_WINDOW_MS || now < draft.savedAt) return null;
-  if (typeof draft.fontScale !== 'number' || Math.abs(draft.fontScale - fontScale) < 0.001) return null;
+  if (!Number.isFinite(draft.savedAt) || now - draft.savedAt > RESTORE_WINDOW_MS || now < draft.savedAt) return null;
+  if (!Number.isFinite(draft.fontScale) || (!resume && Math.abs(draft.fontScale - fontScale) < 0.001)) return null;
   return { words: draft.words, pageId: typeof draft.pageId === 'string' ? draft.pageId : 'home' };
 }

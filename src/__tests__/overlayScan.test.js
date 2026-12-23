@@ -45,3 +45,18 @@ test('does nothing when the board was not scanning', () => {
   expect(scan.getScanState().isRunning).toBe(false);
   expect(focus).toBeNull();
 });
+
+test('entering a preview in step mode immediately exposes the first valid action', () => {
+  scan.setScanItems([{id:'board'}]);
+  scan.setScanMode('step');
+  scan.startScan();
+  let focus, renderer;
+  const pick = jest.fn();
+  const sheet = id => <Probe active items={[{id, onSelect: pick}]} onFocus={f => { focus = f; }} />;
+  act(() => { renderer = TestRenderer.create(sheet('option')); });
+  act(() => { renderer.update(sheet('keep')); });
+  expect(focus).toBe('keep');
+  act(() => { scan.selectCurrent(); });
+  expect(pick).toHaveBeenCalledTimes(1);
+  act(() => renderer.unmount());
+});

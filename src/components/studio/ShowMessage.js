@@ -10,9 +10,10 @@ import { ActionButton } from '../../design/components';
 import { usePaper } from '../../design/usePaper';
 import { space, type, touch } from '../../design/tokens';
 import { useOverlayScan } from '../../hooks/useOverlayScan';
-import { selectCurrent } from '../../services/switchScanService';
+import { selectCurrent, advanceScan, getScanState } from '../../services/switchScanService';
+import { closeUnlessTyping } from '../../services/keyboardBack';
 
-export default function ShowMessage({ visible, onClose, text, onSpeak }) {
+export default function ShowMessage({ visible, onClose, text, onSpeak, speaking }) {
   const { c } = usePaper();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -27,7 +28,7 @@ export default function ShowMessage({ visible, onClose, text, onSpeak }) {
   const size = len > 240 ? base * 0.5 : len > 80 ? base * 0.6 : len > 30 ? base * 0.8 : base;
 
   return (
-    <Modal visible={visible} animationType="fade" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
+    <Modal visible={visible} animationType="fade" onRequestClose={closeUnlessTyping(onClose)} supportedOrientations={['portrait', 'landscape']}>
       <View style={[styles.root, { backgroundColor: c.card, paddingTop: insets.top + space.md, paddingBottom: insets.bottom + space.md }]}>
         {/* A long message scrolls rather than being cut off behind the
             buttons (Android only shrinks text to fit with a line limit). */}
@@ -45,11 +46,12 @@ export default function ShowMessage({ visible, onClose, text, onSpeak }) {
         <View style={styles.bar}>
           <ActionButton icon="arrow-back" label="Back" a11yLabel="Back to board" onPress={onClose} flex={1} size={touch.action} focused={focused === 'back'} />
           <ActionButton icon="swap-vertical" a11yLabel={flipped ? 'Turn text back to me' : 'Turn text to face the other person'} onPress={() => setFlipped((f) => !f)} size={touch.action} focused={focused === 'flip'} />
-          {onSpeak && <ActionButton icon="volume-high" label="Speak" variant="signal" onPress={onSpeak} flex={1} size={touch.action} focused={focused === 'speak'} />}
+          {onSpeak && <ActionButton icon={speaking ? 'stop' : 'volume-high'} label={speaking ? 'Stop' : 'Speak'} variant="signal" onPress={onSpeak} flex={1} size={touch.action} focused={focused === 'speak'} />}
         </View>
         {focused !== null && (
           <View style={[styles.bar, { marginTop: space.sm }]}>
-            <ActionButton label="Select" variant="signal" onPress={selectCurrent} flex={1} size={touch.action} />
+            {getScanState().scanMode === 'step' && <ActionButton label="Next" onPress={advanceScan} flex={1} size={touch.action} />}
+            <ActionButton label="Select"  variant="signal" onPress={selectCurrent} flex={1} size={touch.action} />
           </View>
         )}
         <Text style={[type.caption, { color: c.inkSoft, textAlign: 'center', marginTop: space.sm, letterSpacing: 0 }]}>

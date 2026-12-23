@@ -1,6 +1,11 @@
 // Reliability behaviour of the speech service: chunking, voice fallback,
 // pronunciation, Stop, rapid taps, stale callbacks and stuck states.
 
+import {
+  speak, stop, chunkText, getIsSpeaking, subscribeSpeechStatus,
+  getAvailableVoices, _resetSpeechForTests,
+} from '../services/speechService';
+import { _resetPronunciationsForTests } from '../services/pronunciationStore';
 jest.mock('expo-speech', () => ({
   speak: jest.fn(),
   stop: jest.fn(() => Promise.resolve()),
@@ -10,14 +15,8 @@ jest.mock('expo-speech', () => ({
   ])),
   maxSpeechInputLength: 4000,
 }));
+
 const mockSpeech = require('expo-speech');
-
-import {
-  speak, stop, chunkText, getIsSpeaking, subscribeSpeechStatus,
-  getAvailableVoices, _resetSpeechForTests,
-} from '../services/speechService';
-import { _resetPronunciationsForTests } from '../services/pronunciationStore';
-
 const flush = () => new Promise(r => setTimeout(r, 0));
 const lastCall = () => mockSpeech.speak.mock.calls[mockSpeech.speak.mock.calls.length - 1];
 
@@ -241,12 +240,25 @@ describe('review fixes', () => {
     jest.useFakeTimers();
     const statuses = [];
     subscribeSpeechStatus(s => statuses.push(s));
-    await speak('hello');
+    const onLateStart = jest.fn();
+    await speak('hello', { onLateStart });
     jest.advanceTimersByTime(5100);
     expect(statuses[statuses.length - 1].error).toBe('unavailable');
     lastCall()[1].onStart();
+    expect(onLateStart).toHaveBeenCalledTimes(1);
     expect(getIsSpeaking()).toBe(true);
     expect(statuses[statuses.length - 1]).toEqual({ speaking: true, error: null });
   });
 });
 
+
+test('timeout asks the native queue to cancel, even when the voice never started', async () => {
+  jest.useFakeTimers();
+  await speak('hello');
+  const before = mockSpeech.stop.mock.calls.length;
+  jest.advanceTimersByTime(5100);
+  expect(mockSpeech.stop).toHaveBeenCalledTimes(before + 1);
+  await stop();
+  lastCall()[1].onStart();
+  expect(getIsSpeaking()).toBe(false);
+});

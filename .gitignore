@@ -52,9 +52,16 @@ google-play-service-account.json
 play-service-account.json
 *service-account*.json
 
+/.playwright-cli/
+/web-build/
+
 # typescript
 *.tsbuildinfo
 ai-powered-aac-app.zip
 
 # Native UI test evidence (scripts/native-ui)
 native-ui-evidence/
+
+# Firebase emulator logs (npm run test:rules)
+database-debug.log
+storage-debug.log

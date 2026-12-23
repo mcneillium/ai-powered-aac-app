@@ -8,6 +8,14 @@
 // vocabulary: never under-estimates by more than ~3%; 5% margin added), so
 // it needs no text measurement and works the same on every platform.
 
+// Reserve the word's width before adding the optional volume icon. The row
+// uses 48dp outer + inner margins, 3 x 56dp actions, 3 x 8dp gaps,
+// 24dp button padding, a 30dp icon with gap and up to 8dp focus outline.
+export function compactSpeechRow(width, fontScale = 1) {
+  const label = Math.ceil(textWidthEm('Speak') * 16 * Math.min(1.5, Math.max(1, fontScale)) * 1.05);
+  return width < Math.max(360, 48 + 168 + 24 + 24 + 30 + 8 + label);
+}
+
 const NARROW = /[ijlI.,'!|:;]/;
 const SLIM = /[ftr]/;
 const WIDE = /[mwMW]/;

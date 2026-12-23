@@ -42,3 +42,32 @@ describe('rephraseOptions', () => {
     expect(texts.length).toBeGreaterThanOrEqual(6);
   });
 });
+
+describe('repair safeguards', () => {
+  test('the eight familiar phrases stay in order, followed by refusal and choice repair', () => {
+    expect(REPAIR_PHRASES.slice(0, 8).map(p => p.id)).toEqual([
+      'not_meant', 'try_again', 'wait', 'read', 'yes_no', 'about', 'nearly', 'show',
+    ]);
+    expect(REPAIR_PHRASES.slice(8, 10).map(p => p.text)).toEqual(['I disagree', 'I changed my mind']);
+  });
+
+  test.each(['No', 'Stop', 'I don’t want that', 'I want no visitors', 'Not yet', 'I refuse'])(
+    'does not soften refusal or negation in %s', msg => {
+      const options = rephraseOptions(msg);
+      expect(options.length).toBeGreaterThan(0);
+      options.forEach(option => expect(option.text).toContain(msg));
+      expect(options.some(o => ['polite', 'question'].includes(o.id))).toBe(false);
+    });
+
+  test.each(['I am very cold', 'I just need help', 'I really need a break', 'It is a long way'])(
+    'preserves intensity and grammar for %s', msg => {
+      rephraseOptions(msg).forEach(o => expect(o.text).toContain(msg));
+    });
+
+  test('preserves questions and avoids turning actions into objects', () => {
+    rephraseOptions('Are you OK?').forEach(o => expect(o.text).toContain('Are you OK?'));
+    expect(rephraseOptions('I want to leave').some(o => o.text.includes('have to leave'))).toBe(false);
+    expect(rephraseOptions('I want you to wait').some(o => o.id === 'question')).toBe(false);
+    expect(rephraseOptions('???')).toEqual([]);
+  });
+});

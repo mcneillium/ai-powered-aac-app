@@ -11,6 +11,23 @@
 // Picture symbols) take their place where available; a dedicated AAC symbol
 // set could replace this map later without changing the board.
 
+import { Platform } from 'react-native';
+
+// Older Android fonts render several newer pictographs as empty boxes.
+// Keep personal symbols untouched. Use older equivalents for built-ins only.
+const legacy = {
+  '🫴': [33, '❗'], '🫳': [33, '✋'], '🫶': [33, '👋'], '🟰': [33, '='], '🛝': [33, '🌳'],
+  '🫖': [31, '🍵'], '🧑‍🏫': [30, '🏫'], '🧑‍⚕️': [30, '🏥'], '🧃': [29, '🍎'],
+  '🧊': [29, '❄️'], '🪑': [29, '💺'], '🤏': [29, null], '🧸': [28, '🐻'],
+  '🧩': [28, '⚽'], '🤲': [26, '🙋'], '🥤': [26, '🚰'], '🤩': [26, '😃'],
+  '🤫': [26, '🔇'], '👨‍👩‍👧': [26, '👪'],
+};
+
+export function builtInSymbol(icon, androidApi = Platform?.OS === 'android' ? Platform.Version : Infinity) {
+  const entry = legacy[icon];
+  return Array.isArray(entry) && androidApi < entry[0] ? entry[1] : icon;
+}
+
 const BY_ID = {
   // Home: starters, pronouns, core verbs
   start_i_want: '🙋', start_i_need: '🫴', start_i_feel: '💭', start_can_i: '🙏',
@@ -60,9 +77,9 @@ const BY_LABEL = {
 export function symbolFor(button) {
   if (!button) return null;
   if (button.emoji) return button.emoji;
-  if (button.id && BY_ID[button.id]) return BY_ID[button.id];
+  if (Object.prototype.hasOwnProperty.call(BY_ID, button.id)) return builtInSymbol(BY_ID[button.id]);
   const label = String(button.label || '').trim().toLowerCase();
-  return BY_LABEL[label] || null;
+  return Object.prototype.hasOwnProperty.call(BY_LABEL, label) ? builtInSymbol(BY_LABEL[label]) : null;
 }
 
 export const SYMBOL_IDS = Object.keys(BY_ID);

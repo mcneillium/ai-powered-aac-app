@@ -34,11 +34,6 @@ export default function TypeSheet({ visible, onClose, messageWords, onAdd, onAdd
   };
 
   const words = text.trim() ? text.trim().split(/\s+/) : [];
-  // Typing needs a keyboard; switch scanning here offers the chips and Close.
-  const focused = useOverlayScan(visible, [
-    ...suggestions.map((sg, i) => ({ id: `sg-${i}`, onSelect: () => accept(sg.word) })),
-    { id: 'close', onSelect: onClose },
-  ]);
   const finish = (speakToo) => {
     if (words.length === 0) return;
     Keyboard.dismiss();
@@ -47,8 +42,25 @@ export default function TypeSheet({ visible, onClose, messageWords, onAdd, onAdd
     onClose();
   };
 
+  // Once words exist, a switch user can explicitly choose silent Add,
+  // Speak, or Close without going back to the software keyboard.
+  const focused = useOverlayScan(visible, [
+    ...suggestions.map((sg, i) => ({ id: 'sg-' + i, onSelect: () => accept(sg.word) })),
+    ...(words.length ? [
+      { id: 'add', onSelect: () => finish(false) },
+      { id: 'speak', onSelect: () => finish(true) },
+    ] : []),
+    { id: 'close', onSelect: onClose },
+  ]);
+  const body = useRef(null);
+  useEffect(() => {
+    if (!visible || !focused) return;
+    if (focused === 'add' || focused === 'speak') body.current?.scrollToEnd({ animated: false });
+    else body.current?.scrollTo({ y: 0, animated: false });
+  }, [visible, focused]);
+
   return (
-    <Sheet visible={visible} onClose={onClose} closeFocused={focused === 'close'} scanning={focused !== null} title="Type" subtitle="Typed words join your message. Suggestions complete the word you are typing.">
+    <Sheet keyboardShouldPersistTaps="handled" bodyRef={body} visible={visible} onClose={onClose} closeFocused={focused === 'close'} scanning={focused !== null} title="Type" subtitle="Add puts your words on the board. Speak adds them and reads the whole message aloud.">
       <TextInput
         ref={input}
         value={text}
@@ -79,8 +91,8 @@ export default function TypeSheet({ visible, onClose, messageWords, onAdd, onAdd
         )}
       </View>
       <View style={styles.row}>
-        <ActionButton label="Add" icon="add" a11yLabel="Add to message" onPress={() => finish(false)} disabled={words.length === 0} flex={1} size={touch.action} />
-        <ActionButton label="Add and speak" icon="volume-high" variant="signal" onPress={() => finish(true)} disabled={words.length === 0} flex={1} size={touch.action} />
+        <ActionButton focused={focused === 'add'} label="Add" icon="add" a11yLabel="Add to message" onPress={() => finish(false)} disabled={words.length === 0} flex={1} size={touch.action} />
+        <ActionButton focused={focused === 'speak'} label="Speak" a11yLabel="Speak the whole message including typed words" variant="signal" onPress={() => finish(true)} disabled={words.length === 0} flex={1} size={touch.action} />
       </View>
     </Sheet>
   );

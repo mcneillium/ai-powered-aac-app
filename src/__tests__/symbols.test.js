@@ -1,8 +1,17 @@
-import { symbolFor, SYMBOL_IDS } from '../data/symbols';
+import { builtInSymbol, symbolFor, SYMBOL_IDS } from '../data/symbols';
 import { corePages } from '../data/coreVocabulary';
 
 describe('symbols', () => {
   const ids = new Set(Object.values(corePages).flatMap(p => p.buttons.map(b => b.id)));
+
+  test('older Android fonts use familiar starter symbols without changing custom symbols', () => {
+    expect(builtInSymbol('🫴', 24)).toBe('❗');
+    expect(builtInSymbol('🤲', 24)).toBe('🙋');
+    expect(builtInSymbol('🫴', 36)).toBe('🫴');
+    expect(builtInSymbol('🆘', 24)).toBe('🆘');
+    expect(symbolFor({ id: 'custom_1', emoji: '🫴' })).toBe('🫴');
+    expect(symbolFor({ label: 'constructor' })).toBeNull();
+  });
 
   test('every mapped id is a real vocabulary button (no dead entries)', () => {
     SYMBOL_IDS.forEach(id => expect({ id, real: ids.has(id) }).toEqual({ id, real: true }));

@@ -1,13 +1,13 @@
 // Tests for voice presets
 
 // Mock expo-speech before importing
+import { voicePresets, applyPreset, buildSpeechOptions } from '../services/speechService';
+
 jest.mock('expo-speech', () => ({
   speak: jest.fn(),
   stop: jest.fn(),
   getAvailableVoicesAsync: jest.fn(() => Promise.resolve([])),
 }));
-
-import { voicePresets, applyPreset, buildSpeechOptions } from '../services/speechService';
 
 describe('voicePresets', () => {
   test('has at least 4 presets', () => {

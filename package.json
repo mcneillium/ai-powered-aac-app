@@ -10,6 +10,7 @@
     "android": "npx expo start --android",
     "ios": "npx expo start --ios",
     "web": "npx expo start --web",
+    "export:web": "node scripts/export-web.cjs",
     "clean": "npx rimraf node_modules package-lock.json && npm install",
     "lint": "eslint . --ext .js,.jsx",
     "lint:fix": "eslint . --ext .js,.jsx --fix",
@@ -19,7 +20,8 @@
     "eas:submit:android": "npx eas submit --platform android",
     "eas:build:ios": "npx eas build --profile development --platform ios",
     "test": "jest",
-    "test:watch": "jest --watchAll"
+    "test:watch": "jest --watchAll",
+    "test:rules": "npx --yes firebase-tools@15.25.1 emulators:exec --only database,storage --project demo-voice-rules \"jest -c firebase-rules-tests/jest.config.js\""
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
@@ -36,20 +38,26 @@
     "expo-camera": "~17.0.10",
     "expo-dev-client": "~6.0.20",
     "expo-device": "~8.0.10",
+    "expo-document-picker": "~14.0.8",
     "expo-file-system": "~19.0.21",
     "expo-image-picker": "~17.0.10",
+    "expo-print": "~15.0.8",
+    "expo-sharing": "~14.0.8",
     "expo-speech": "~14.0.8",
     "expo-status-bar": "~3.0.9",
     "firebase": "^11.4.0",
     "idb": "7.1.1",
     "react": "19.1.0",
+    "react-dom": "19.1.0",
     "react-native": "0.81.5",
     "react-native-gesture-handler": "~2.28.0",
     "react-native-safe-area-context": "~5.6.0",
-    "react-native-screens": "~4.16.0"
+    "react-native-screens": "~4.16.0",
+    "react-native-web": "0.21.2"
   },
   "devDependencies": {
     "@babel/core": "^7.20.0",
+    "@firebase/rules-unit-testing": "^4.0.1",
     "@tensorflow/tfjs": "4.16.0",
     "@types/react": "~19.1.10",
     "babel-plugin-module-resolver": "^5.0.2",

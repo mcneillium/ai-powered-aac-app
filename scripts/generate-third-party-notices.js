@@ -25,13 +25,14 @@ if (!mapPath) {
   process.exit(1);
 }
 
-const sourceMap = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
+// Include platform-specific libraries from both Android and Expo web.
+const sources = process.argv.slice(2).flatMap(file => JSON.parse(fs.readFileSync(file, 'utf8')).sources || []);
 
 // Resolve each bundled source to the package directory it actually came
 // from, including nested node_modules copies (which can be other versions
 // with other notices than the root copy).
 const packageDirs = new Set();
-for (const src of sourceMap.sources || []) {
+for (const src of sources) {
   const i = src.lastIndexOf('node_modules/');
   if (i < 0) continue;
   const parts = src.slice(i + 'node_modules/'.length).split('/');

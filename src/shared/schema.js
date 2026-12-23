@@ -11,7 +11,7 @@
  * Database structure:
  *   users/{uid}              - User profiles (name, email, role, createdAt)
  *   userSettings/{uid}       - Per-user app settings (theme, gridSize, speech)
- *   userLogs/{pushId}        - Activity logs (flat collection, scoped by targetUserId)
+ *   userLogs/{uid}/{pushId}        - Activity logs (per account, indexed by timestamp)
  *   sessions/{uid}/{id}      - Session records per user
  *   feedback/{uid}/{pushId}  - User feedback submissions
  *   fineTuneMetrics/{pushId} - AI model fine-tune metrics
@@ -24,7 +24,7 @@
 export const DB_PATHS = {
   USERS: 'users',                        // users/{uid}
   USER_SETTINGS: 'userSettings',         // userSettings/{uid}
-  USER_LOGS: 'userLogs',                 // userLogs/{pushId}
+  USER_LOGS: 'userLogs',                 // userLogs/{uid}/{pushId}
   SESSIONS: 'sessions',                  // sessions/{uid}/{id}
   FEEDBACK: 'feedback',                  // feedback/{uid}/{pushId}
   FINE_TUNE_METRICS: 'fineTuneMetrics',  // fineTuneMetrics/{pushId}
@@ -66,7 +66,7 @@ export const SETTINGS_DEFAULTS = {
 };
 
 // ── Log Entry Schema ──
-// Path: userLogs/{pushId}
+// Path: userLogs/{uid}/{pushId}
 
 export const LOG_FIELDS = {
   TARGET_USER_ID: 'targetUserId',

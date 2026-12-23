@@ -79,16 +79,19 @@ export async function createPersistentPredictor(opts = {}) {
   async function saveEdit(apply) {
     if (predictor.isLearningEnabled()) {
       saver.cancel();
-      await savePersonalData(profileId, predictor.exportPersonal());
+      const snapshot = predictor.exportPersonal();
+      await saver.enqueue(() => savePersonalData(profileId, snapshot));
       return;
     }
-    await saver.flush(); // anything still due from while learning was on
-    let data;
-    try { data = await loadPersonalData(profileId); } catch { return; }
-    const st = data && importPersonalState(data, opts.limits || {}, clock());
-    if (!st) return;
-    apply(st);
-    await savePersonalData(profileId, exportPersonalState(st));
+    saver.flush(); // enqueue earlier learning before this edit
+    await saver.enqueue(async () => {
+      let data;
+      try { data = await loadPersonalData(profileId); } catch { return; }
+      const st = data && importPersonalState(data, opts.limits || {}, clock());
+      if (!st) return;
+      apply(st);
+      await savePersonalData(profileId, exportPersonalState(st));
+    });
   }
 
   return {
@@ -118,13 +121,14 @@ export async function createPersistentPredictor(opts = {}) {
       saver.cancel();
       predictor.resetPersonal();
       saver.cancel(); // drop the save the reset itself may have scheduled
-      await clearPersonalData(profileId);
+      await saver.enqueue(() => clearPersonalData(profileId));
     },
     async importPersonal(json) {
       const ok = predictor.importPersonal(json);
       if (ok) {
         saver.cancel();
-        await savePersonalData(profileId, predictor.exportPersonal());
+        const snapshot = predictor.exportPersonal();
+        await saver.enqueue(() => savePersonalData(profileId, snapshot));
       }
       return ok;
     },

@@ -13,9 +13,8 @@ if (typeof document === 'undefined') {
   global.msIndexedDB = null;
   global.shimIndexedDB = null;
 }
-
-// Now import your main app
-import App from './App';
+// Load only after the native environment is ready.
+const App = require('./App').default;
 export default App;
 
 // registerRootComponent calls AppRegistry.registerComponent('main', () => App);

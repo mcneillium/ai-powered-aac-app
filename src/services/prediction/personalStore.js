@@ -9,6 +9,7 @@
 // - Nothing here logs sentence content.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isAccountDeletionPaused, accountDataGeneration, trackAccountDataOperation } from '../accountDeletionBarrier';
 import { CORRUPT_SUFFIX } from '../../utils/safeStorage';
 import { PERSONAL_FORMAT, PERSONAL_VERSION } from './personalModel.js';
 
@@ -21,11 +22,12 @@ export function personalKey(profileId = DEFAULT_PROFILE_ID) {
 }
 
 async function backupCorrupt(key, raw) {
-  console.warn(`Stored prediction data for ${key} is unreadable; keeping a backup copy.`);
+  if (isAccountDeletionPaused()) return;
+  console.warn('Stored prediction data is unreadable; keeping a backup copy.');
   try {
-    await AsyncStorage.setItem(`${key}${CORRUPT_SUFFIX}`, raw);
+    await trackAccountDataOperation(AsyncStorage.setItem(`${key}${CORRUPT_SUFFIX}`, raw));
   } catch {
-    // Best effort — nothing else we can do without storage
+    throw new Error('Could not preserve unreadable prediction data.');
   }
 }
 
@@ -37,7 +39,9 @@ async function backupCorrupt(key, raw) {
  */
 export async function loadPersonalData(profileId) {
   const key = personalKey(profileId);
+  const generation = accountDataGeneration();
   const raw = await AsyncStorage.getItem(key);
+  if (generation !== accountDataGeneration() || isAccountDeletionPaused()) return null;
   if (raw === null || raw === undefined || raw === '') return null;
   let data;
   try {
@@ -56,8 +60,9 @@ export async function loadPersonalData(profileId) {
 }
 
 export async function savePersonalData(profileId, data) {
+  if (isAccountDeletionPaused()) return false;
   try {
-    await AsyncStorage.setItem(personalKey(profileId), JSON.stringify(data));
+    await trackAccountDataOperation(AsyncStorage.setItem(personalKey(profileId), JSON.stringify(data)));
     return true;
   } catch {
     return false;
@@ -67,11 +72,9 @@ export async function savePersonalData(profileId, data) {
 /** Delete the profile's data and any backup kept from unreadable data. */
 export async function clearPersonalData(profileId) {
   const key = personalKey(profileId);
-  try {
-    await AsyncStorage.multiRemove([key, `${key}${CORRUPT_SUFFIX}`]);
-  } catch {
-    // Ignore — the in-memory layer is already empty
-  }
+  // Clearing memory is insufficient. The user must be able to retry if
+  // the persistent layer or its unreadable backup survives removal.
+  await AsyncStorage.multiRemove([key, `${key}${CORRUPT_SUFFIX}`]);
 }
 
 /**
@@ -83,16 +86,23 @@ export function createDebouncedSaver(profileId, delayMs = 2000) {
   let pending = null;
   let inflight = Promise.resolve();
 
+  // Explicit edits and reset must finish in order with delayed writes.
+  function enqueue(operation) {
+    const result = inflight.then(operation);
+    inflight = result.catch(() => false);
+    return result;
+  }
+
   function run() {
     timer = null;
     const getData = pending;
     pending = null;
     if (!getData) return inflight;
-    inflight = inflight.then(() => savePersonalData(profileId, getData()));
-    return inflight;
+    return enqueue(() => savePersonalData(profileId, getData()));
   }
 
   return {
+    enqueue,
     schedule(getData) {
       pending = getData;
       if (timer) clearTimeout(timer);

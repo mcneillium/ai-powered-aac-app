@@ -19,15 +19,17 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBoardController } from './useBoardController';
 import { usePaper } from '../design/usePaper';
-import { Tile, ActionButton, SuggestionChip, ListRow, Sheet, tileCategory } from '../design/components';
+import { Tile, ActionButton, Sheet, tileCategory } from '../design/components';
+import { compactSpeechRow } from '../design/fitLabel';
 import { space, type, touch } from '../design/tokens';
-import { subscribeSpeechStatus, stop } from '../services/speechService';
 import { symbolSourceFor, subscribeSymbols, loadSymbolState } from '../services/symbolStore';
 import { symbolFor } from '../data/symbols';
 import { getContextPack } from '../data/contextPacks';
 import { dismissSuggestion } from '../services/suggestionEngine';
 import { t } from '../i18n/strings';
 import WordFinder from '../components/WordFinder';
+import ScanControls from '../components/ScanControls';
+import { VisualMessage, VisualListRow as ListRow, VisualSuggestionChip as SuggestionChip } from '../components/studio/VisualMessage';
 import ExplainSheet from '../components/studio/ExplainSheet';
 import PhrasesSheet from '../components/studio/PhrasesSheet';
 import SavedSheet from '../components/studio/SavedSheet';
@@ -41,17 +43,26 @@ import { useOverlayScan } from '../hooks/useOverlayScan';
 // One tile height for every mode and picture style (see Grid geometry).
 const TILE_HEIGHT = 104;
 
+// Message text follows the system font size up to this scale (as the tab
+// labels do); the message box grows to fit two full lines at that size.
+export const MESSAGE_MAX_FONT_SCALE = 1.6;
+
 export default function StudioBoardScreen() {
   const [modelling, setModelling] = useState(false);
+  const [scanHeight, setScanHeight] = useState(0);
+  const [composerHeight, setComposerHeight] = useState(0);
   const [sheet, setSheet] = useState(null); // 'explain' | 'phrases' | 'saved' | 'show' | 'mode' | 'more'
   // Tool row is part of the in-app scanning cycle (after Undo).
   const openRef = useRef(null);
+  const navigationActions = useRef({});
   const extraActions = useMemo(() => [
     { id: 'tool-explain', label: 'Help me explain', onSelect: () => openRef.current?.('explain') },
     { id: 'tool-phrases', label: 'Phrases', onSelect: () => openRef.current?.('phrases') },
     { id: 'tool-saved', label: 'Saved', onSelect: () => openRef.current?.('saved') },
     { id: 'tool-show', label: 'Show', onSelect: () => openRef.current?.('show') },
     { id: 'tool-type', label: 'Type', onSelect: () => openRef.current?.('type') },
+    { id: 'tool-home', label: 'Home', onSelect: () => navigationActions.current.goHome() },
+    { id: 'tool-exit', label: 'Stop scanning', onSelect: () => navigationActions.current.toggleScan() },
   ], []);
   const b = useBoardController({ modelling, extraActions });
   const {
@@ -59,38 +70,33 @@ export default function StudioBoardScreen() {
     suggestions, history, favourites, undoWords, showFinder, setShowFinder,
     speechProblem, gridRef, sentenceScrollRef, predictionEnabled, chipFit, scanActive,
     toggleScan, isScanFocused, goBack, goHome, handleButtonPress, handleSuggestionPress,
-    speakSentence, removeLastWord, clearSentence, undo, replaceSentence, say, addWords,
+    speakSentence, speaking, speakOrStop, removeLastWord, clearSentence, undo, replaceSentence, say, addWords,
     repeatFromHistory, speakFavourite, handleToggleFavourite, confirmRemoveFavourite,
     handleFinderAdd, handleFinderShowPage, handleFinderNoResults, isCurrentFavourite,
     voicePreset, setVoicePreset, updateSettings,
   } = b;
+  navigationActions.current = { goHome, toggleScan };
   const p = usePaper();
   const { c, r, mode, scale } = p;
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  const wide = width >= 720;
+  const { width, height, fontScale } = useWindowDimensions();
+  const wide = width >= 720 || (width >= 600 && width > height);
+  const paneWidth = wide ? Math.min(420, Math.max(320, width * 0.4)) : 0;
   // Narrow phones: smaller secondary controls so "Speak" is never truncated.
-  const narrow = width < 360;
-  const ctl = narrow ? touch.min : touch.action;
+  const narrow = (paneWidth || width) < 360;
+  const compactSpeech = compactSpeechRow(paneWidth || width, fontScale);
+  const ctl = compactSpeech ? touch.min : touch.action;
 
   // Speak becomes Stop only while the whole message is being spoken (not
   // while a single tapped word is said), so a quick tap on Speak after a
   // word always speaks the message.
-  const [speaking, setSpeaking] = useState(false);
-  useEffect(() => subscribeSpeechStatus((st) => { if (!st.speaking) setSpeaking(false); }), []);
   // "Add and speak" from Type: speak once the typed words are in the message,
   // through the normal Speak path (history, learning, Stop all apply).
   const [speakAfterAdd, setSpeakAfterAdd] = useState(false);
-  const speakOrStop = useCallback(() => {
-    if (speaking) { stop(); setSpeaking(false); return; }
-    speakSentence();
-    setSpeaking(true);
-  }, [speaking, speakSentence]);
   useEffect(() => {
     if (!speakAfterAdd) return;
     setSpeakAfterAdd(false);
     speakSentence();
-    setSpeaking(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sentenceWords]);
 
@@ -111,6 +117,8 @@ export default function StudioBoardScreen() {
   const message = sentenceWords.join(' ');
   const symbolStyle = settings.symbolStyle || 'mixed';
   const controlsBottom = settings.controlsPosition === 'bottom' && !wide;
+  // The strip belongs over the grid, never over bottom-positioned speech tools.
+  const scanBottom = space.sm + (controlsBottom ? composerHeight : 0);
   const context = settings.activeContext ? getContextPack(settings.activeContext) : null;
 
   // ── Grid geometry ──
@@ -118,13 +126,24 @@ export default function StudioBoardScreen() {
   // text size), never on the mode or picture style, so switching Child/Adult
   // or pictures never moves a word.
   const baseColumns = settings.gridSize || 3;
-  const paneWidth = wide ? Math.min(420, width * 0.4) : 0;
   const gridWidth = width - paneWidth;
-  const columns = wide ? Math.max(baseColumns, Math.floor(gridWidth / 150)) : baseColumns;
+  const columns = baseColumns;
+  const tileHeight = Math.round(TILE_HEIGHT * Math.min(scale, 1.5));
+  const suggestionsRef = useRef(null);
+  useEffect(() => {
+    if (!scanActive || b.scanFocusIndex < 0 || sheet) return;
+    const index = b.scanFocusIndex;
+    const count = currentPage.buttons.length;
+    if (index < count) {
+      // One row at a time, clear of the floating scan strip.
+      gridRef.current?.scrollToOffset?.({ offset: Math.floor(index / columns) * (tileHeight + 8), animated: false });
+    } else if (index - count < suggestions.length) {
+      suggestionsRef.current?.scrollToIndex?.({ index: index - count, viewPosition: 0.5, animated: false });
+    }
+  }, [b.scanFocusIndex, scanActive, currentPage, suggestions, columns, gridRef, sheet, tileHeight]);
   // Each tile's width (grid padding space.sm, tile margin 4 on each side),
   // so labels are fitted on the first render and do not jump on page open.
   const tileWidth = Math.max(0, Math.floor((gridWidth - 2 * space.sm) / columns) - 8);
-  const tileHeight = Math.round(TILE_HEIGHT * Math.min(scale, 1.5));
 
   const renderTile = useCallback(({ item }) => {
     const isNav = !!item.navigateTo;
@@ -184,12 +203,25 @@ export default function StudioBoardScreen() {
   );
 
   const lineHeight = Math.round(type.message.lineHeight * scale);
+  // The system font size also scales text (and its line height). The box
+  // grows with it, up to MESSAGE_MAX_FONT_SCALE, and the text is capped at
+  // the same scale, so two full lines always fit instead of being clipped.
+  const messageScale = Math.min(Math.max(fontScale || 1, 1), MESSAGE_MAX_FONT_SCALE);
+  const messageBoxHeight = Math.ceil(lineHeight * messageScale) * 2 + 8;
   const stage = (
     <View style={[styles.stage, { backgroundColor: c.card, borderRadius: r.sheet, borderColor: c.line, borderWidth: p.theme === 'highContrast' ? 2 : 1 }]}>
       <ScrollView
         ref={sentenceScrollRef}
-        style={{ height: lineHeight * 2 + 8 }}
-        onContentSizeChange={() => sentenceScrollRef.current?.scrollToEnd({ animated: false })}
+        // Words scroll sideways with their pictures; the empty-message hint
+        // wraps inside the same fixed height instead. (Scrolled to its end,
+        // a one-line hint at a large font was cut off on the left.)
+        horizontal={hasWords && symbolStyle !== 'text'}
+        contentContainerStyle={hasWords && symbolStyle !== 'text' ? { alignItems: 'center' } : undefined}
+        style={{ height: messageBoxHeight }}
+        onContentSizeChange={() => {
+          if (hasWords) sentenceScrollRef.current?.scrollToEnd({ animated: false });
+          else sentenceScrollRef.current?.scrollTo({ x: 0, y: 0, animated: false });
+        }}
         accessible
         accessibilityRole="text"
         accessibilityLabel={hasWords ? `Message: ${message}` : 'Message is empty. Tap words to build a message.'}
@@ -197,13 +229,15 @@ export default function StudioBoardScreen() {
         // so TalkBack and the voice do not talk over each other.
         accessibilityLiveRegion={settings.speakWordsOnTap === false ? 'polite' : 'none'}
       >
-        {hasWords ? (
-          <Text style={[type.message, { color: c.ink, fontSize: Math.round(type.message.fontSize * scale), lineHeight }]}>
+        {hasWords && symbolStyle !== 'text' ? (
+          <VisualMessage text={message} horizontal />
+        ) : hasWords ? (
+          <Text style={[type.message, { color: c.ink, fontSize: Math.round(type.message.fontSize * scale), lineHeight }]} maxFontSizeMultiplier={MESSAGE_MAX_FONT_SCALE}>
             {message}
             <Text style={{ color: c.signal, fontWeight: '300' }}>|</Text>
           </Text>
         ) : (
-          <Text style={[type.message, { color: c.inkSoft, fontWeight: '500', fontSize: Math.round(22 * scale), lineHeight }]}>
+          <Text style={[type.message, { color: c.inkSoft, fontWeight: '500', fontSize: Math.round(22 * scale), lineHeight }]} maxFontSizeMultiplier={MESSAGE_MAX_FONT_SCALE}>
             {modelling ? 'Show words by tapping them' : mode === 'child' ? 'Tap pictures to talk' : 'Tap words to build a message'}
           </Text>
         )}
@@ -211,7 +245,7 @@ export default function StudioBoardScreen() {
       <View style={styles.controls}>
         {/* One control: its label changes, its position and focus do not. */}
         <ActionButton
-          icon={narrow ? null : speaking ? 'stop' : 'volume-high'}
+          icon={compactSpeech ? null : speaking ? 'stop' : 'volume-high'}
           label={speaking ? 'Stop' : 'Speak'}
           variant="signal" flex={1} size={ctl}
           onPress={speakOrStop}
@@ -260,6 +294,8 @@ export default function StudioBoardScreen() {
         <Text style={[type.body, { color: c.inkSoft }]} numberOfLines={1}>{t('suggestionsEmpty')}</Text>
       ) : (
         <FlatList
+          ref={suggestionsRef}
+          onScrollToIndexFailed={({ index, averageItemLength }) => suggestionsRef.current?.scrollToOffset({ offset: averageItemLength * index, animated: false })}
           data={suggestions}
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -285,13 +321,13 @@ export default function StudioBoardScreen() {
   const isHome = currentPageId === 'home';
   const pageRow = (
     <View style={styles.pageRow}>
-      <ActionButton icon="home-outline" a11yLabel={t('goHome')} onPress={goHome} disabled={isHome} size={touch.min} />
+      <ActionButton icon="home-outline" a11yLabel={t('goHome')} onPress={goHome} focused={isScanFocused('action', 'tool-home')} disabled={isHome} size={touch.min} />
       <ActionButton icon="arrow-back" a11yLabel={t('goBack')} onPress={goBack} disabled={pageHistory.length === 0} size={touch.min} />
       <Text style={[type.heading, { color: c.ink, marginLeft: space.sm, flex: 1 }]} numberOfLines={1} accessibilityRole="header">
         {currentPage.label}
       </Text>
       {scanActive && (
-        <ActionButton icon="stop-circle-outline" label="Stop scan" a11yLabel={t('stopScanning')} onPress={toggleScan} size={touch.min} lines={1} />
+        <ActionButton icon="stop-circle-outline" a11yLabel={t('stopScanning')} onPress={toggleScan} focused={isScanFocused('action', 'tool-exit')} size={touch.min} />
       )}
     </View>
   );
@@ -304,7 +340,7 @@ export default function StudioBoardScreen() {
       numColumns={columns}
       key={`grid-${columns}`}
       renderItem={renderTile}
-      contentContainerStyle={{ paddingHorizontal: space.sm, paddingBottom: scanActive ? 120 : space.lg }}
+      contentContainerStyle={{ paddingHorizontal: space.sm, paddingBottom: scanActive ? Math.max(120, scanHeight + space.sm + space.lg) : space.lg }}
       extraData={`${b.scanFocusIndex}-${symbolStyle}-${symbolTick}`}
       removeClippedSubviews={false}
       style={{ flex: 1 }}
@@ -312,7 +348,7 @@ export default function StudioBoardScreen() {
   );
 
   const composer = (
-    <View style={{ paddingHorizontal: space.md }}>
+    <View onLayout={e => setComposerHeight(Math.ceil(e.nativeEvent.layout.height))} style={{ paddingHorizontal: space.md }}>
       {stage}
       {tools}
       {suggestionRow}
@@ -324,19 +360,19 @@ export default function StudioBoardScreen() {
       {topBar}
       {wide ? (
         <View style={styles.wide}>
-          <View style={{ width: paneWidth }}>
+          <ScrollView style={{ width: paneWidth, flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ paddingBottom: scanActive ? scanHeight + space.md : space.md }}>
             {composer}
             <View style={{ paddingHorizontal: space.md }}>{pageRow}</View>
             {/* Tablets: recent messages one tap away in the spare column. */}
-            <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.lg }}>
+            <View style={{ paddingHorizontal: space.md, paddingBottom: space.lg }}>
               <Text style={[type.caption, { color: c.inkSoft, marginTop: space.sm }]} accessibilityRole="header">RECENT</Text>
               {history.length === 0 ? (
                 <Text style={[type.body, { color: c.inkSoft, marginTop: 4 }]}>Messages you speak appear here.</Text>
               ) : history.slice(0, 8).map((h, i) => (
                 <ListRow key={`${i}-${h.timestamp}`} icon="refresh" text={h.text} onPress={() => repeatFromHistory(h.text)} a11yLabel={`Repeat: ${h.text}`} />
               ))}
-            </ScrollView>
-          </View>
+            </View>
+          </ScrollView>
           <View style={{ flex: 1 }}>{grid}</View>
         </View>
       ) : controlsBottom ? (
@@ -355,7 +391,7 @@ export default function StudioBoardScreen() {
 
       {/* Speech notice: overlays (never moves the grid), taps pass through. */}
       {speechProblem && (
-        <View pointerEvents="none" style={[styles.notice, { backgroundColor: c.ink, bottom: space.lg + (scanActive ? 84 : 0), borderRadius: r.control }]} accessibilityRole="alert" accessibilityLiveRegion="assertive">
+        <View pointerEvents="none" style={[styles.notice, { backgroundColor: c.ink, bottom: space.lg + (scanActive ? scanBottom + Math.max(76, scanHeight) : 0), borderRadius: r.control }]} accessibilityRole="alert" accessibilityLiveRegion="assertive">
           <Ionicons name="volume-mute-outline" size={20} color={c.paper} />
           <Text style={[type.body, { color: c.paper, flex: 1, marginLeft: space.sm, fontWeight: '600' }]}>
             {speechProblem === 'unavailable' ? t('speechUnavailable') : t('speechFailed')}
@@ -365,16 +401,10 @@ export default function StudioBoardScreen() {
 
       {/* Scanning strip overlays the bottom so words do not move. */}
       {scanActive && (
-        <View style={[styles.scanStrip, { backgroundColor: c.card, borderColor: c.focus, borderRadius: r.control }]}>
-          <ActionButton label={t('stopScanning')} onPress={toggleScan} size={touch.min} />
-          {getScanState().scanMode === 'step' ? (
-            <>
-              <ActionButton label={t('scanNext')} onPress={advanceScan} size={touch.min} flex={1} />
-              <ActionButton label={t('scanSelect')} onPress={selectCurrent} variant="signal" size={touch.min} flex={1} />
-            </>
-          ) : (
-            <ActionButton label={t('scanSelect')} onPress={selectCurrent} variant="signal" size={touch.min} flex={1} />
-          )}
+        <View onLayout={e => setScanHeight(Math.ceil(e.nativeEvent.layout.height))}
+          style={[styles.scanStrip, { backgroundColor: c.card, borderColor: c.focus, borderRadius: r.control, bottom: scanBottom }]}>
+          <ScanControls mode={getScanState().scanMode} onStop={toggleScan} onNext={advanceScan} onSelect={selectCurrent}
+            textScale={p.scale} colors={{ stopBg: c.sunk, stopFg: c.ink, quietBg: c.sunk, quietFg: c.ink, selectBg: c.signal, selectFg: c.onSignal }} />
         </View>
       )}
 
@@ -409,6 +439,8 @@ export default function StudioBoardScreen() {
       />
       <SavedSheet
         visible={sheet === 'saved'} onClose={close}
+        lastSpoken={b.lastSpoken} speaking={speaking}
+        onRepeat={() => { b.repeatLast(); close(); }}
         favourites={favourites} history={history} hasWords={hasWords} isCurrentFavourite={isCurrentFavourite}
         onToggleCurrent={handleToggleFavourite} onFavourite={(f) => { speakFavourite(f); close(); }}
         onHistory={(h) => { repeatFromHistory(h); close(); }} onRemoveFavourite={confirmRemoveFavourite}
@@ -419,7 +451,7 @@ export default function StudioBoardScreen() {
         onAdd={(words) => addWords(words)}
         onAddAndSpeak={(words) => { setSpeakAfterAdd(true); addWords(words); }}
       />
-      <ShowMessage visible={sheet === 'show'} onClose={close} text={message} onSpeak={hasWords ? speakSentence : null} />
+      <ShowMessage visible={sheet === 'show'} onClose={close} text={message} speaking={speaking} onSpeak={hasWords ? speakOrStop : null} />
       <ModeSheet visible={sheet === 'mode'} onClose={close} />
       <MoreSheet
         visible={sheet === 'more'} onClose={close}
@@ -428,6 +460,8 @@ export default function StudioBoardScreen() {
         scanActive={scanActive} onToggleScan={() => { close(); toggleScan(); }}
         onCamera={() => { close(); navigation.navigate('Camera'); }}
         onStudio={() => { close(); navigation.navigate('Studio'); }}
+        onTools={() => { close(); navigation.navigate('CommunicationTools', { message }); }}
+        onWorkspace={() => { close(); navigation.navigate('ConversationWorkspace', { message }); }}
       />
     </View>
   );

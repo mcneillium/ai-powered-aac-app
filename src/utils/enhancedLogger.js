@@ -5,6 +5,7 @@ import packageJson from '../../package.json';
 import { ref, push, set, serverTimestamp } from 'firebase/database';
 import { db, auth as cloudAuth } from '../../firebaseConfig';
 import NetInfo from '@react-native-community/netinfo';
+import { isAccountDeletionPaused, accountDataGeneration, trackAccountDataOperation, registerAccountDeletionStopper } from '../services/accountDeletionBarrier';
 
 // Maximum number of logs to store locally before auto-sync
 const MAX_CACHED_LOGS = 50;
@@ -38,6 +39,14 @@ function pickAllowedLogFields(source) {
   return picked;
 }
 
+// Only the two operational events actually produced by LoginScreen can
+// leave this device. Do not replay free-form legacy metadata or error text.
+function cloudEvent(entry, uid) {
+  if (!uid || entry?.carerId !== uid || !Number.isFinite(entry.timestamp) ||
+      !['User logged in', 'Login error'].includes(entry.action)) return null;
+  return { action: entry.action, timestamp: entry.timestamp, carerId: uid };
+}
+
 // A write the database rules reject will be rejected identically on every
 // retry. Left in the queue it becomes a poison pill: syncLogsToFirebase only
 // clears AsyncStorage once the whole batch resolves, so one such entry blocks
@@ -63,6 +72,12 @@ function isPermissionError(error) {
 let logQueue = [];
 let isProcessingQueue = false;
 let isOnline = true;
+
+registerAccountDeletionStopper(() => { logQueue = []; });
+
+function canContinue(generation) {
+  return !isAccountDeletionPaused() && generation === accountDataGeneration();
+}
 
 // Initialize connectivity listener
 export function initLogger() {
@@ -97,10 +112,11 @@ export function initLogger() {
  * @param {string} level - The log level ('debug', 'info', 'warn', 'error')
  */
 export function setLogLevel(level) {
+  if (isAccountDeletionPaused()) return;
   const levelUpper = level.toUpperCase();
   if (LOG_LEVELS[levelUpper] !== undefined) {
     currentLogLevel = LOG_LEVELS[levelUpper];
-    AsyncStorage.setItem('logLevel', currentLogLevel.toString())
+    trackAccountDataOperation(AsyncStorage.setItem('logLevel', currentLogLevel.toString()))
       .catch(err => console.error('Error saving log level:', err));
   }
 }
@@ -108,7 +124,13 @@ export function setLogLevel(level) {
 /**
  * Process the log queue by writing to AsyncStorage
  */
-async function processLogQueue() {
+function processLogQueue() {
+  if (isAccountDeletionPaused()) return Promise.resolve();
+  return trackAccountDataOperation(runProcessLogQueue());
+}
+
+async function runProcessLogQueue() {
+  const generation = accountDataGeneration();
   if (isProcessingQueue || logQueue.length === 0) return;
   
   isProcessingQueue = true;
@@ -117,6 +139,7 @@ async function processLogQueue() {
   try {
     // Get current logs
     const storedLogsString = await AsyncStorage.getItem('userInteractionLog');
+    if (!canContinue(generation)) return;
     let storedLogs = storedLogsString ? JSON.parse(storedLogsString) : [];
 
     // Add queued logs
@@ -142,7 +165,7 @@ async function processLogQueue() {
   } catch (error) {
     console.error('Error processing log queue:', error);
     // Put the unwritten logs back at the front of the queue so they retry
-    logQueue = [...logsToAdd, ...logQueue];
+    if (canContinue(generation)) logQueue = [...logsToAdd, ...logQueue];
   } finally {
     isProcessingQueue = false;
   }
@@ -157,7 +180,13 @@ async function processLogQueue() {
  * @param {string} level - Log level (debug, info, warn, error)
  * @returns {Promise<Object>} The created log entry
  */
-export async function logEvent(action, metadata = {}, level = 'info') {
+export function logEvent(action, metadata = {}, level = 'info') {
+  if (isAccountDeletionPaused()) return Promise.resolve(null);
+  return trackAccountDataOperation(runLogEvent(action, metadata, level));
+}
+
+async function runLogEvent(action, metadata, level) {
+  const generation = accountDataGeneration();
   try {
     const levelUpper = level.toUpperCase();
     const levelValue = LOG_LEVELS[levelUpper] || LOG_LEVELS.INFO;
@@ -191,8 +220,9 @@ export async function logEvent(action, metadata = {}, level = 'info') {
       deviceInfo,
     };
     
-    // Add to in-memory queue
-    logQueue.push(logEntry);
+    if (!canContinue(generation)) return null;
+    const event = cloudEvent(logEntry, currentUser?.uid);
+    if (!event || currentUser.isAnonymous || currentUser !== auth.currentUser) return logEntry;
     
     // Try to add log immediately to Firebase if online.
     // Anonymous (guest) sessions never sync logs — guest data stays local.
@@ -200,18 +230,20 @@ export async function logEvent(action, metadata = {}, level = 'info') {
       try {
         const logsRef = ref(db, `userLogs/${currentUser.uid}`);
         await push(logsRef, {
-          ...logEntry,
+          ...event,
           serverTimestamp: serverTimestamp()
         });
         
         // Successfully logged to Firebase, no need to queue
         return logEntry;
       } catch (firebaseError) {
-        console.log('Failed to log directly to Firebase, queueing for later:', firebaseError.message);
+        console.log('Failed to log directly to Firebase, queueing for later.');
         // Continue to process the queue and store locally
       }
     }
     
+    if (!canContinue(generation) || currentUser !== auth.currentUser) return logEntry;
+    logQueue.push(event);
     // Process the queue (store in AsyncStorage)
     processLogQueue().catch(err => 
       console.error('Error in processLogQueue:', err)
@@ -258,14 +290,21 @@ async function getDeviceInfo() {
 /**
  * Sync locally stored logs to Firebase
  */
-export async function syncLogsToFirebase() {
+export function syncLogsToFirebase() {
+  if (isAccountDeletionPaused()) return Promise.resolve(false);
+  return trackAccountDataOperation(runSyncLogsToFirebase());
+}
+
+async function runSyncLogsToFirebase() {
+  const generation = accountDataGeneration();
   try {
     const auth = cloudAuth || { currentUser: null }; // null when Firebase is not configured
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    if (!db || !auth.currentUser || auth.currentUser.isAnonymous) {
       console.log('Not logged in, skipping sync');
       return false;
     }
     
+    const user = auth.currentUser;
     // Check network status before attempting sync
     const networkState = await NetInfo.fetch();
     if (!networkState.isConnected || !networkState.isInternetReachable) {
@@ -280,7 +319,11 @@ export async function syncLogsToFirebase() {
       return true;
     }
     
-    const storedLogs = JSON.parse(storedLogsString);
+    if (!canContinue(generation) || user !== auth.currentUser) return false;
+    // Discard unowned, guest and other-account diagnostics on account changes.
+    const raw = JSON.parse(storedLogsString);
+    const storedLogs = raw.map(log => cloudEvent(log, user.uid)).filter(Boolean);
+    if (raw.length && !storedLogs.length) await AsyncStorage.setItem('userInteractionLog', '[]');
     if (storedLogs.length === 0) {
       return true;
     }
@@ -315,11 +358,7 @@ export async function syncLogsToFirebase() {
       } else if (isPermissionError(result.reason)) {
         // Unsyncable by construction — drop it rather than block the queue.
         rejectedCount += 1;
-        console.warn(
-          'Log entry rejected by database rules, dropping it:',
-          storedLogs[index] && storedLogs[index].action,
-          result.reason && result.reason.message
-        );
+        console.warn('Log entry rejected by database rules, dropping it.');
       } else {
         retryable.push(storedLogs[index]);
       }
@@ -342,7 +381,7 @@ export async function syncLogsToFirebase() {
     // landed — a summary claiming a sync that wrote nothing is worse than none.
     // `count` keeps its field name and type; it now reports entries actually
     // written rather than entries attempted.
-    if (syncedCount > 0) {
+    if (syncedCount > 0 && canContinue(generation) && user === auth.currentUser) {
       const syncLogRef = push(ref(db, `userLogs/${auth.currentUser.uid}`));
       await set(syncLogRef, {
         action: 'logs_synced',
@@ -382,6 +421,7 @@ export async function getLocalLogs(limit = 100, level = 'info') {
     
     // Filter by level and limit the results
     return storedLogs
+      .filter(log => cloudAuth?.currentUser && !cloudAuth.currentUser.isAnonymous && log?.carerId === cloudAuth.currentUser.uid)
       .filter(log => LOG_LEVELS[log.level || 'INFO'] >= levelValue)
       .sort((a, b) => b.timestamp - a.timestamp)
       .slice(0, limit);
@@ -395,7 +435,12 @@ export async function getLocalLogs(limit = 100, level = 'info') {
 /**
  * Clear local logs
  */
-export async function clearLocalLogs() {
+export function clearLocalLogs() {
+  if (isAccountDeletionPaused()) return Promise.resolve(false);
+  return trackAccountDataOperation(runClearLocalLogs());
+}
+
+async function runClearLocalLogs() {
   try {
     await AsyncStorage.setItem('userInteractionLog', JSON.stringify([]));
     return true;

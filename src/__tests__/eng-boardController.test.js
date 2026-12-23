@@ -58,7 +58,7 @@ test('a second Clear on an empty message keeps Undo (accidental double tap)', as
   await act(async () => { b.get().clearSentence(); }); // double tap
   await act(async () => { b.get().undo(); });
   expect(b.get().sentenceWords).toEqual(['zorb', 'likes', 'tea']);
-  b.r.unmount();
+  act(() => b.r.unmount());
 });
 
 test('Clear stops speech, even when the message is already empty', async () => {
@@ -70,7 +70,7 @@ test('Clear stops speech, even when the message is already empty', async () => {
   await act(async () => { b.get().addWords(['plim']); });
   await act(async () => { b.get().clearSentence(); });
   expect(speech.stop).toHaveBeenCalledTimes(2);
-  b.r.unmount();
+  act(() => b.r.unmount());
 });
 
 test('Undo after Clear restores the message, and a new word ends Undo', async () => {
@@ -82,7 +82,7 @@ test('Undo after Clear restores the message, and a new word ends Undo', async ()
   await act(async () => { b.get().clearSentence(); });
   await act(async () => { b.get().addWords(['new']); });
   expect(b.get().undoWords).toBeNull();
-  b.r.unmount();
+  act(() => b.r.unmount());
 });
 
 test('after "Delete my data" the board no longer lists deleted messages or favourites', async () => {
@@ -102,5 +102,136 @@ test('after "Delete my data" the board no longer lists deleted messages or favou
 
   expect(b.get().history).toEqual([]);
   expect(b.get().favourites).toEqual([]);
-  b.r.unmount();
+  act(() => b.r.unmount());
+});
+
+test('switch Speak then Stop cancels without replay before the next render', async () => {
+  const speech = require('../services/speechService');
+  const scan = require('../services/switchScanService');
+  const b = await mount();
+  await act(async () => { b.get().addWords(['please', 'wait']); });
+  speech.speak.mockClear();
+  speech.stop.mockClear();
+  await act(async () => { b.get().toggleScan(); });
+  for (let i = 0; i < scan.getScanState().itemCount && !b.get().isScanFocused('action', 'speak'); i++) {
+    await act(async () => { scan.advanceScan(); });
+  }
+  expect(b.get().isScanFocused('action', 'speak')).toBe(true);
+  await act(async () => { scan.selectCurrent(); scan.selectCurrent(); });
+  expect(speech.speak).toHaveBeenCalledTimes(1);
+  expect(speech.stop).toHaveBeenCalledTimes(1);
+  expect(b.get().speaking).toBe(false);
+  act(() => b.r.unmount());
+});
+
+test('a local wipe clears a mounted board, including Undo, Repeat and the saved draft', async () => {
+  const speech = require('../services/speechService');
+  const { DRAFT_KEY } = require('../services/sentenceDraft');
+  const b = await mount();
+  await act(async () => { b.get().addWords(['zorb', 'blue']); });
+  await act(async () => { await b.get().speakSentence(); });
+  await act(async () => { b.get().removeLastWord(); b.get().navigateToPage('food'); });
+  expect(b.get().lastSpoken).toBe('zorb blue');
+  expect(b.get().undoWords).toEqual(['zorb', 'blue']);
+  expect(await AsyncStorage.getItem(DRAFT_KEY)).toBeTruthy();
+  mockFocused = false;
+  await b.update();
+  speech.stop.mockClear();
+  await act(async () => { await deleteLocalPersonalData(); });
+  expect(speech.stop).toHaveBeenCalled();
+  mockFocused = true;
+  await b.update();
+  await act(async () => { b.get().undo(); });
+  expect(b.get().sentenceWords).toEqual([]);
+  expect(b.get().lastSpoken).toBe('');
+  expect(b.get().speaking).toBe(false);
+  expect(b.get().currentPageId).toBe('home');
+  expect(await AsyncStorage.getItem(DRAFT_KEY)).toBeNull();
+  act(() => b.r.unmount());
+});
+
+test.each(['say','repeatFromHistory','speakFavourite'])('%s exposes Stop instead of replaying the draft', async action => {
+  const speech = require('../services/speechService');
+  const b = await mount();
+  await act(async () => { b.get().addWords(['draft']); });
+  speech.speak.mockClear();
+  speech.stop.mockClear();
+  await act(async () => { b.get()[action]('blue tea'); });
+  expect(b.get().speaking).toBe(true);
+  await act(async () => { b.get().speakOrStop(); });
+  expect(speech.stop).toHaveBeenCalledTimes(1);
+  expect(speech.speak).toHaveBeenCalledTimes(1);
+  act(() => b.r.unmount());
+});
+
+test('Repeat preserves the draft, Undo and history, a rapid second activation stops', async () => {
+  const speech = require('../services/speechService');
+  const b = await mount();
+  await act(async () => { b.get().addWords(['blue', 'tea']); });
+  await act(async () => { await b.get().speakSentence(); });
+  await act(async () => { b.get().speakOrStop(); });
+  await act(async () => { b.get().replaceSentence(['next']); });
+  const undo = b.get().undoWords;
+  const entries = b.get().history;
+  speech.speak.mockClear();
+  speech.stop.mockClear();
+  await act(async () => { b.get().repeatLast(); b.get().repeatLast(); });
+  expect(speech.speak).toHaveBeenCalledTimes(1);
+  expect(speech.speak.mock.calls[0][0]).toBe('blue tea');
+  expect(speech.stop).toHaveBeenCalledTimes(1);
+  expect(b.get().sentenceWords).toEqual(['next']);
+  expect(b.get().undoWords).toEqual(undo);
+  expect(b.get().history).toEqual(entries);
+  act(() => b.r.unmount());
+});
+
+test('step scanning stays in a sheet during context changes and honours Stop on close', async () => {
+  const scan = require('../services/switchScanService');
+  const { useOverlayScan } = require('../hooks/useOverlayScan');
+  const { settings } = require('../contexts/SettingsContext').useSettings();
+  const close = jest.fn();
+  let board, focus, renderer;
+  function Overlay({ active }) {
+    focus = useOverlayScan(active, [
+      { id: 'context', onSelect: () => {} },
+      { id: 'phrase-' + settings.activeContext, onSelect: () => {} },
+      { id: 'close', onSelect: close },
+    ]);
+    return null;
+  }
+  function Root({ active }) {
+    board = useBoardController();
+    return <Overlay active={active} />;
+  }
+  try {
+    settings.scanMode = 'step';
+    settings.activeContext = 'home';
+    await act(async () => { renderer = TestRenderer.create(<Root active={false} />); });
+    await act(async () => board.toggleScan());
+    await act(async () => renderer.update(<Root active />));
+    expect(focus).toBe('context');
+    settings.activeContext = 'school';
+    await act(async () => renderer.update(<Root active />));
+    expect(scan.getScanState().itemCount).toBe(3);
+    await act(async () => scan.advanceScan());
+    expect(focus).toBe('phrase-school');
+    await act(async () => { scan.advanceScan(); scan.selectCurrent(); });
+    expect(close).toHaveBeenCalledTimes(1);
+    await act(async () => renderer.update(<Root active={false} />));
+    expect(scan.getScanState().isRunning).toBe(true);
+    expect(scan.saveScanContext().items).toBe(board.scanItemList.current);
+    await act(async () => renderer.update(<Root active />));
+    await act(async () => { board.toggleScan(); renderer.update(<Root active={false} />); });
+    expect(board.scanActive).toBe(false);
+    expect(scan.getScanState().isRunning).toBe(false);
+    await act(async () => board.toggleScan());
+    mockFocused = false;
+    await act(async () => renderer.update(<Root active={false} />));
+    expect(scan.getScanState().isRunning).toBe(false);
+    expect(board.scanActive).toBe(false);
+  } finally {
+    delete settings.scanMode;
+    delete settings.activeContext;
+    act(() => renderer.unmount());
+  }
 });
