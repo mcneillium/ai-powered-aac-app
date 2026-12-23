@@ -1,6 +1,7 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { TouchableOpacity, Linking } from 'react-native';
+import { brand } from '../theme';
 import PrivacyNotice from '../components/PrivacyNotice';
 import { isFirebaseAvailable } from '../../firebaseConfig';
 
@@ -19,12 +20,13 @@ test.each([true, false])('privacy details are readable offline with cloud availa
     const text = JSON.stringify(tree.toJSON());
     expect(text).toContain('Delete my words and messages');
     expect(text).toContain('ARASAAC');
-    expect(text).toContain('support@');
+    expect(brand.supportEmail).toMatch(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
+    expect(text).toContain(brand.supportEmail);
     expect(text.includes('Accounts unavailable')).toBe(!available);
     expect(text).toContain('Word suggestions run on this device');
     expect(text).not.toContain('Optional online tools');
     await act(async () => button().onPress());
-    expect(JSON.stringify(tree.toJSON())).not.toContain('support@');
+    expect(JSON.stringify(tree.toJSON())).not.toContain(brand.supportEmail);
     expect(open).not.toHaveBeenCalled();
   } finally {
     open.mockRestore();

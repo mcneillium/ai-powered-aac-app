@@ -12,7 +12,7 @@ export const brand = {
   tagline: 'communication for everyone',
   primaryColor: '#2979FF',
   accentColor: '#448AFF',
-  supportEmail: 'support@paulmartinmcneill.com',
+  supportEmail: 'issmelllikeabumonatrain@gmail.com',
 };
 
 // ── Design tokens ──
