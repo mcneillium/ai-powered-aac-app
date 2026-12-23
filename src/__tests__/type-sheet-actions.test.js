@@ -10,7 +10,11 @@ jest.mock('../design/components', () => ({
 }));
 jest.mock('../design/usePaper', () => ({ usePaper: () => ({ c: {}, r: {}, scale: 1 }) }));
 jest.mock('../services/suggestionEngine', () => ({ suggestNext: () => [] }));
-jest.mock('../hooks/useOverlayScan', () => ({ useOverlayScan: () => null }));
+let mockItems;
+jest.mock('../hooks/useOverlayScan', () => ({ useOverlayScan: (_, items) => {
+  mockItems = items;
+  return 'add';
+} }));
 
 test.each(['Add', 'Speak', 'Done'])('typed words are spoken only on explicit Speak, using %s', action => {
   const onAdd = jest.fn();
@@ -35,6 +39,25 @@ test.each(['Add', 'Speak', 'Done'])('typed words are spoken only on explicit Spe
   expect(onAddAndSpeak).toHaveBeenCalledTimes(speak ? 1 : 0);
   expect(onAdd).toHaveBeenCalledTimes(speak ? 0 : 1);
   expect(speak ? onAddAndSpeak : onAdd).toHaveBeenCalledWith(['wait', 'for', 'me']);
+  expect(onClose).toHaveBeenCalledTimes(1);
+  act(() => sheet.unmount());
+});
+
+test.each(['add', 'speak', 'close'])('switch %s keeps silent and spoken actions separate', action => {
+  const onAdd = jest.fn();
+  const onAddAndSpeak = jest.fn();
+  const onClose = jest.fn();
+  let sheet;
+  act(() => {
+    sheet = create(<TypeSheet visible messageWords={[]} {...{ onAdd, onAddAndSpeak, onClose }} />);
+  });
+  expect(mockItems.map(item => item.id)).toEqual(['close']);
+  act(() => sheet.root.findByType(TextInput).props.onChangeText('please wait'));
+  expect(mockItems.map(item => item.id)).toEqual(['add', 'speak', 'close']);
+  expect(sheet.root.findAllByType('ActionButton')[0].props.focused).toBe(true);
+  act(() => mockItems.find(item => item.id === action).onSelect());
+  expect(onAddAndSpeak).toHaveBeenCalledTimes(action === 'speak' ? 1 : 0);
+  expect(onAdd).toHaveBeenCalledTimes(action === 'add' ? 1 : 0);
   expect(onClose).toHaveBeenCalledTimes(1);
   act(() => sheet.unmount());
 });

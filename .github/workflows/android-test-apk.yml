@@ -328,6 +328,13 @@ jobs:
           else
             adb -s "$SERIAL" install "$apk"
           fi
+          # Older images can disconnect immediately after a streamed install.
+          # Wait for a stable shell before checking the device again in Node.
+          for attempt in {1..12}; do
+            if [[ "$(adb -s "$SERIAL" shell getprop ro.kernel.qemu 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          sleep 2
           node scripts/native-ui/rc-smoke.js
       - name: Preserve UI evidence even on failure
         if: always()
