@@ -28,6 +28,7 @@ import { getContextPack } from '../data/contextPacks';
 import { dismissSuggestion } from '../services/suggestionEngine';
 import { t } from '../i18n/strings';
 import WordFinder from '../components/WordFinder';
+import ScanControls from '../components/ScanControls';
 import { VisualMessage, VisualListRow as ListRow, VisualSuggestionChip as SuggestionChip } from '../components/studio/VisualMessage';
 import ExplainSheet from '../components/studio/ExplainSheet';
 import PhrasesSheet from '../components/studio/PhrasesSheet';
@@ -42,8 +43,14 @@ import { useOverlayScan } from '../hooks/useOverlayScan';
 // One tile height for every mode and picture style (see Grid geometry).
 const TILE_HEIGHT = 104;
 
+// Message text follows the system font size up to this scale (as the tab
+// labels do); the message box grows to fit two full lines at that size.
+export const MESSAGE_MAX_FONT_SCALE = 1.6;
+
 export default function StudioBoardScreen() {
   const [modelling, setModelling] = useState(false);
+  const [scanHeight, setScanHeight] = useState(0);
+  const [composerHeight, setComposerHeight] = useState(0);
   const [sheet, setSheet] = useState(null); // 'explain' | 'phrases' | 'saved' | 'show' | 'mode' | 'more'
   // Tool row is part of the in-app scanning cycle (after Undo).
   const openRef = useRef(null);
@@ -68,7 +75,7 @@ export default function StudioBoardScreen() {
   const p = usePaper();
   const { c, r, mode, scale } = p;
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const wide = width >= 720;
   // Narrow phones: smaller secondary controls so "Speak" is never truncated.
   const narrow = width < 360;
@@ -112,6 +119,8 @@ export default function StudioBoardScreen() {
   const message = sentenceWords.join(' ');
   const symbolStyle = settings.symbolStyle || 'mixed';
   const controlsBottom = settings.controlsPosition === 'bottom' && !wide;
+  // The strip belongs over the grid, never over bottom-positioned speech tools.
+  const scanBottom = space.sm + (controlsBottom ? composerHeight : 0);
   const context = settings.activeContext ? getContextPack(settings.activeContext) : null;
 
   // ── Grid geometry ──
@@ -185,14 +194,25 @@ export default function StudioBoardScreen() {
   );
 
   const lineHeight = Math.round(type.message.lineHeight * scale);
+  // The system font size also scales text (and its line height). The box
+  // grows with it, up to MESSAGE_MAX_FONT_SCALE, and the text is capped at
+  // the same scale, so two full lines always fit instead of being clipped.
+  const messageScale = Math.min(Math.max(fontScale || 1, 1), MESSAGE_MAX_FONT_SCALE);
+  const messageBoxHeight = Math.ceil(lineHeight * messageScale) * 2 + 8;
   const stage = (
     <View style={[styles.stage, { backgroundColor: c.card, borderRadius: r.sheet, borderColor: c.line, borderWidth: p.theme === 'highContrast' ? 2 : 1 }]}>
       <ScrollView
         ref={sentenceScrollRef}
-        horizontal={symbolStyle !== 'text'}
-        contentContainerStyle={symbolStyle !== 'text' ? { alignItems: 'center' } : undefined}
-        style={{ height: lineHeight * 2 + 8 }}
-        onContentSizeChange={() => sentenceScrollRef.current?.scrollToEnd({ animated: false })}
+        // Words scroll sideways with their pictures; the empty-message hint
+        // wraps inside the same fixed height instead. (Scrolled to its end,
+        // a one-line hint at a large font was cut off on the left.)
+        horizontal={hasWords && symbolStyle !== 'text'}
+        contentContainerStyle={hasWords && symbolStyle !== 'text' ? { alignItems: 'center' } : undefined}
+        style={{ height: messageBoxHeight }}
+        onContentSizeChange={() => {
+          if (hasWords) sentenceScrollRef.current?.scrollToEnd({ animated: false });
+          else sentenceScrollRef.current?.scrollTo({ x: 0, y: 0, animated: false });
+        }}
         accessible
         accessibilityRole="text"
         accessibilityLabel={hasWords ? `Message: ${message}` : 'Message is empty. Tap words to build a message.'}
@@ -203,12 +223,12 @@ export default function StudioBoardScreen() {
         {hasWords && symbolStyle !== 'text' ? (
           <VisualMessage text={message} horizontal />
         ) : hasWords ? (
-          <Text style={[type.message, { color: c.ink, fontSize: Math.round(type.message.fontSize * scale), lineHeight }]}>
+          <Text style={[type.message, { color: c.ink, fontSize: Math.round(type.message.fontSize * scale), lineHeight }]} maxFontSizeMultiplier={MESSAGE_MAX_FONT_SCALE}>
             {message}
             <Text style={{ color: c.signal, fontWeight: '300' }}>|</Text>
           </Text>
         ) : (
-          <Text style={[type.message, { color: c.inkSoft, fontWeight: '500', fontSize: Math.round(22 * scale), lineHeight }]}>
+          <Text style={[type.message, { color: c.inkSoft, fontWeight: '500', fontSize: Math.round(22 * scale), lineHeight }]} maxFontSizeMultiplier={MESSAGE_MAX_FONT_SCALE}>
             {modelling ? 'Show words by tapping them' : mode === 'child' ? 'Tap pictures to talk' : 'Tap words to build a message'}
           </Text>
         )}
@@ -296,7 +316,7 @@ export default function StudioBoardScreen() {
         {currentPage.label}
       </Text>
       {scanActive && (
-        <ActionButton icon="stop-circle-outline" label="Stop scan" a11yLabel={t('stopScanning')} onPress={toggleScan} size={touch.min} lines={1} />
+        <ActionButton icon="stop-circle-outline" a11yLabel={t('stopScanning')} onPress={toggleScan} size={touch.min} />
       )}
     </View>
   );
@@ -309,7 +329,7 @@ export default function StudioBoardScreen() {
       numColumns={columns}
       key={`grid-${columns}`}
       renderItem={renderTile}
-      contentContainerStyle={{ paddingHorizontal: space.sm, paddingBottom: scanActive ? 120 : space.lg }}
+      contentContainerStyle={{ paddingHorizontal: space.sm, paddingBottom: scanActive ? Math.max(120, scanHeight + space.sm + space.lg) : space.lg }}
       extraData={`${b.scanFocusIndex}-${symbolStyle}-${symbolTick}`}
       removeClippedSubviews={false}
       style={{ flex: 1 }}
@@ -317,7 +337,7 @@ export default function StudioBoardScreen() {
   );
 
   const composer = (
-    <View style={{ paddingHorizontal: space.md }}>
+    <View onLayout={e => setComposerHeight(Math.ceil(e.nativeEvent.layout.height))} style={{ paddingHorizontal: space.md }}>
       {stage}
       {tools}
       {suggestionRow}
@@ -360,7 +380,7 @@ export default function StudioBoardScreen() {
 
       {/* Speech notice: overlays (never moves the grid), taps pass through. */}
       {speechProblem && (
-        <View pointerEvents="none" style={[styles.notice, { backgroundColor: c.ink, bottom: space.lg + (scanActive ? 84 : 0), borderRadius: r.control }]} accessibilityRole="alert" accessibilityLiveRegion="assertive">
+        <View pointerEvents="none" style={[styles.notice, { backgroundColor: c.ink, bottom: space.lg + (scanActive ? scanBottom + Math.max(76, scanHeight) : 0), borderRadius: r.control }]} accessibilityRole="alert" accessibilityLiveRegion="assertive">
           <Ionicons name="volume-mute-outline" size={20} color={c.paper} />
           <Text style={[type.body, { color: c.paper, flex: 1, marginLeft: space.sm, fontWeight: '600' }]}>
             {speechProblem === 'unavailable' ? t('speechUnavailable') : t('speechFailed')}
@@ -370,16 +390,10 @@ export default function StudioBoardScreen() {
 
       {/* Scanning strip overlays the bottom so words do not move. */}
       {scanActive && (
-        <View style={[styles.scanStrip, { backgroundColor: c.card, borderColor: c.focus, borderRadius: r.control }]}>
-          <ActionButton label={t('stopScanning')} onPress={toggleScan} size={touch.min} />
-          {getScanState().scanMode === 'step' ? (
-            <>
-              <ActionButton label={t('scanNext')} onPress={advanceScan} size={touch.min} flex={1} />
-              <ActionButton label={t('scanSelect')} onPress={selectCurrent} variant="signal" size={touch.min} flex={1} />
-            </>
-          ) : (
-            <ActionButton label={t('scanSelect')} onPress={selectCurrent} variant="signal" size={touch.min} flex={1} />
-          )}
+        <View onLayout={e => setScanHeight(Math.ceil(e.nativeEvent.layout.height))}
+          style={[styles.scanStrip, { backgroundColor: c.card, borderColor: c.focus, borderRadius: r.control, bottom: scanBottom }]}>
+          <ScanControls mode={getScanState().scanMode} onStop={toggleScan} onNext={advanceScan} onSelect={selectCurrent}
+            textScale={p.scale} colors={{ stopBg: c.sunk, stopFg: c.ink, quietBg: c.sunk, quietFg: c.ink, selectBg: c.signal, selectFg: c.onSignal }} />
         </View>
       )}
 
