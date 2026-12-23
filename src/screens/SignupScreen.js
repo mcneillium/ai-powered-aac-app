@@ -11,6 +11,7 @@ import { createUserWithEmailAndPassword } from 'firebase/auth';
 import { ref, set } from 'firebase/database';
 import { auth as cloudAuth, db as cloudDb, isFirebaseAvailable } from '../../firebaseConfig';
 import CloudUnavailableNotice from '../components/CloudUnavailableNotice';
+import { useAuthModal } from './LoginScreen';
 import { useNavigation } from '@react-navigation/native';
 import { tryAccountAction } from '../services/accountDeletionBarrier';
 import { useSettings } from '../contexts/SettingsContext';
@@ -35,10 +36,12 @@ export default function SignupScreen() {
   const [role, setRole] = useState('user');
   const [loading, setLoading] = useState(false);
   const navigation = useNavigation();
+  const { signedIn, stale, dismiss } = useAuthModal(navigation);
   const { settings } = useSettings();
   const palette = getPalette(settings.theme, settings.boardLayout);
 
   const handleSignUp = async () => {
+    if (stale()) return;
     const trimmedEmail = email.trim().toLowerCase();
     const trimmedName = name.trim();
 
@@ -71,6 +74,7 @@ export default function SignupScreen() {
       const userCredential = await createUserWithEmailAndPassword(auth, trimmedEmail, password);
       const user = userCredential.user;
 
+      dismiss();
       // Write user profile to database
       try {
         const db = cloudDb;
@@ -85,10 +89,6 @@ export default function SignupScreen() {
         console.warn('Profile DB write failed:', dbError);
       }
 
-      // Auth state change triggers context — navigate back
-      if (navigation.canGoBack()) {
-        navigation.goBack();
-      }
     } catch (error) {
       Alert.alert('Registration Failed', friendlyAuthError(error.code));
     } finally {
@@ -96,6 +96,8 @@ export default function SignupScreen() {
       setLoading(false);
     }
   };
+
+  if (signedIn) return null;
 
   return (
     <KeyboardAvoidingView
@@ -184,7 +186,13 @@ export default function SignupScreen() {
         )}
 
         <TouchableOpacity
-          onPress={() => navigation.navigate('Login')}
+          onPress={() => {
+            if (stale()) return;
+            setName('');
+            setEmail('');
+            setPassword('');
+            navigation.navigate('Login');
+          }}
           style={styles.link}
           accessibilityRole="link"
           accessibilityLabel="Navigate to Login"

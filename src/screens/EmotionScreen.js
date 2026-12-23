@@ -12,6 +12,7 @@ import {
   View, Text, ScrollView, TouchableOpacity, StyleSheet,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { subscribeBoardReset } from '../services/localData';
 import { useSettings } from '../contexts/SettingsContext';
 import { getPalette, spacing, radii } from '../theme';
 import { speak, buildSpeechOptions } from '../services/speechService';
@@ -113,6 +114,14 @@ function buildSentence(emotion, intensity, cause, need) {
 }
 
 export default function EmotionScreen() {
+  // Navigation keeps these tabs mounted. Drop the entire session on logout
+  // or deletion so callbacks from the previous screen cannot repopulate it.
+  const [session, resetSession] = React.useReducer(n => n + 1, 0);
+  React.useEffect(() => subscribeBoardReset(resetSession), []);
+  return <EmotionSession key={session} />;
+}
+
+function EmotionSession() {
   const { settings } = useSettings();
   const palette = getPalette(settings.theme, settings.boardLayout);
   const [emotion, setEmotion] = useState(null);

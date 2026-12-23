@@ -12,6 +12,7 @@ import { usePaper } from '../design/usePaper';
 import { space, type, touch } from '../design/tokens';
 import { speak, buildSpeechOptions } from '../services/speechService';
 import { getContextPacksForMode, getContextPack } from '../data/contextPacks';
+import { subscribeBoardReset } from '../services/localData';
 import { VisualMessage } from '../components/studio/VisualMessage';
 import { loadFavourites, addFavourite, removeFavourite, getFavourites, isFavourite } from '../services/favouritesStore';
 
@@ -22,8 +23,12 @@ export default function PhrasesScreen() {
   const packs = getContextPacksForMode(mode);
   const current = getContextPack(settings.activeContext) || packs[0];
   const columns = width >= 720 ? 3 : 2;
-  const [, setFavTick] = useState(0);
-  useEffect(() => { loadFavourites().then(() => setFavTick((n) => n + 1)).catch(() => {}); }, []);
+  const [, refreshPhrases] = useState(0);
+  useEffect(() => { loadFavourites().then(() => refreshPhrases((n) => n + 1)).catch(() => {}); }, []);
+
+  // This tab stays mounted behind Me. Re-read stars and personal photos
+  // after deletion even when local settings have not changed.
+  useEffect(() => subscribeBoardReset(() => refreshPhrases((n) => n + 1)), []);
 
   const say = useCallback((text) => speak(text, buildSpeechOptions(settings)), [settings]);
   const toggleFavourite = useCallback(async (text) => {
@@ -33,7 +38,7 @@ export default function PhrasesScreen() {
     } else {
       await addFavourite(text);
     }
-    setFavTick((n) => n + 1);
+    refreshPhrases((n) => n + 1);
   }, []);
 
   return (

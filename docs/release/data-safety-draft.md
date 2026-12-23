@@ -1,5 +1,29 @@
 # Data Safety working draft
 
+## Account continuity candidate · 23 December 2026
+
+Use this section for review of the production-accounts profile. The October
+inventory below records earlier behaviour that can still matter for installed
+clients. Do not copy either section into a declaration without checking the
+delivered build and the services that handle the data.
+
+| Action | What can leave this installation | Verification still needed |
+|---|---|---|
+| Create an account or sign in | Firebase authentication details, account ID and profile fields including name, email and role | Confirm provider processing, access and retention |
+| Use a signed-in board | Changed presentation settings, login event codes and timestamps, sync metadata and account ID | Capture traffic during sign-in, offline use, reconnection and logout |
+| Review earlier words | A signed-in request reads the owner's earlier vocabulary. Selected labels and categories stay on this installation. This build does not upload tiles or photos to an account. | Check the signed upgrade and the case of more than 250 saved items |
+| Submit feedback | Only a signed-in user can initiate a new submission while online. Contents include text, role, timestamp, account ID and optional contact details. Older unowned drafts remain local until cleared. | Check recipient access, failed delivery and deletion |
+| Speak, search for symbols or share files | The speech engine receives spoken text. ARASAAC can receive searches and image requests. A chosen sharing destination can receive words and photos. | Verify installed voices, network behaviour and recipient controls |
+| Use suggestions or camera | Remote AI requests are disabled, including after an upgrade with an older online preference. No automatic anonymous AI login. | Verify with the production bundle and device network capture |
+| Delete an account | Voice requests removal of the profile, settings, logs, sync state, earlier words, vocabulary requests and feedback, then clears local data and requests Auth deletion. Partial failure can require reauthentication and retry. | Verify backups, retention, provider logs, external requests and recovery from partial deletion |
+
+On shared devices, signing out does not erase the local board. Test a switch
+between two synthetic accounts. Check that transient drafts and feedback
+cannot follow the previous user and that erasure resets the live learning
+choice. Prior clients and their server-side processing require separate review.
+
+## Historical inventory · October 2026
+
 Reviewed 2026-10-04 against the release-readiness branch, starting at
 `8a04b4c8181883970b629b1935e96281fe5a8284`. This is a source-level inventory,
 not a submitted declaration. Recheck the final binary, its configuration and

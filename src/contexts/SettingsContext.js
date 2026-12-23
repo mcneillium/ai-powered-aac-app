@@ -12,8 +12,8 @@ import { safeParse } from '../utils/safeStorage';
 import { effectiveSettings, routeSettingsUpdate, migrateExperience } from './experience';
 import { LEGACY_PROFILE_KEY, hasLegacyLearning } from '../services/prediction/legacyImport';
 import { personalKey } from '../services/prediction/personalStore';
-import { importLegacyLearning, learningRevision } from '../services/suggestionEngine';
-import { isAccountDeletionPaused, accountDataGeneration, trackAccountDataOperation, registerAccountDeletionStopper } from '../services/accountDeletionBarrier';
+import { importLegacyLearning, learningRevision, setLearningEnabled } from '../services/suggestionEngine';
+import { isAccountDeletionPaused, accountDataGeneration, trackAccountDataOperation, registerAccountDeletionStopper, observeSettingsErasure } from '../services/accountDeletionBarrier';
 
 const SETTINGS_STORAGE_KEY = '@aac_settings';
 
@@ -170,6 +170,15 @@ export function SettingsProvider({ children }) {
     let resolve;
     localLoaded.current = { promise: new Promise(r => { resolve = r; }), resolve };
   }
+
+  useEffect(() => observeSettingsErasure(() => {
+    // The app remains open after deletion. Match the next launch on an
+    // existing installation and do not write the deleted key back.
+    const fresh = { ...defaultSettings, ...migrateExperience(null, true), boardLayoutSource: 'existing-install' };
+    setLearningEnabled(false);
+    latestSettings.current = fresh;
+    setSettings(fresh);
+  }), []);
 
   // Load from AsyncStorage first (instant, offline-safe)
   useEffect(() => {

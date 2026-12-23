@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { searchPictograms } from '../services/arasaacService';
 import { suggestNext } from '../services/suggestionEngine';
 import { updateLastActivity } from '../utils/syncStatus';
+import { subscribeBoardReset } from '../services/localData';
 import { useSettings } from '../contexts/SettingsContext';
 import { getPalette, spacing, radii } from '../theme';
 import { recordSentenceSpoken } from '../services/aiProfileStore';
@@ -23,6 +24,14 @@ const OFFLINE_CATEGORIES = {
 };
 
 export default function EasySentenceBuilderScreen() {
+  // Navigation keeps these tabs mounted. Drop the entire session on logout
+  // or deletion so callbacks from the previous screen cannot repopulate it.
+  const [session, resetSession] = React.useReducer(n => n + 1, 0);
+  React.useEffect(() => subscribeBoardReset(resetSession), []);
+  return <SentenceSession key={session} />;
+}
+
+function SentenceSession() {
   const { settings, loading: settingsLoading } = useSettings();
   const [sentenceWords, setSentenceWords] = useState([]);
   const [categoryPictures, setCategoryPictures] = useState([]);

@@ -1,52 +1,37 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   ScrollView, View, Text, TextInput, TouchableOpacity,
   Alert, StyleSheet, ActivityIndicator,
 } from 'react-native';
 import { ref, push } from 'firebase/database';
 import { auth as cloudAuth, db as cloudDb } from '../../firebaseConfig';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAuth } from '../contexts/AuthContext';
 import { Ionicons } from '@expo/vector-icons';
 import { useSettings } from '../contexts/SettingsContext';
 import { useNetwork } from '../contexts/NetworkContext';
 import { getPalette } from '../theme';
 import { isAccountDeletionPaused, accountDataGeneration, trackAccountDataOperation } from '../services/accountDeletionBarrier';
 
-const FEEDBACK_QUEUE_KEY = '@aac_feedback_queue';
-
-async function sendEntry(entry) {
-  // Without cloud services, feedback stays queued on the device.
-  const uid = cloudAuth?.currentUser?.uid;
-  if (isAccountDeletionPaused() || !uid || !cloudDb) throw new Error('Not signed in');
-  await push(ref(cloudDb, `feedback/${uid}`), entry);
-}
-
-// Send any feedback saved while offline. Entries that fail stay queued.
-function flushFeedbackQueue() {
-  if (isAccountDeletionPaused()) return Promise.resolve();
-  return trackAccountDataOperation(runFlushFeedbackQueue());
-}
-
-async function runFlushFeedbackQueue() {
-  const generation = accountDataGeneration();
-  const stored = await AsyncStorage.getItem(FEEDBACK_QUEUE_KEY);
-  const queue = stored ? JSON.parse(stored) : [];
-  if (queue.length === 0) return;
-
-  const remaining = [];
-  for (const entry of queue) {
-    if (isAccountDeletionPaused() || generation !== accountDataGeneration()) return;
-    try {
-      await sendEntry(entry);
-    } catch {
-      remaining.push(entry);
-    }
-  }
-  if (isAccountDeletionPaused() || generation !== accountDataGeneration()) return;
-  await AsyncStorage.setItem(FEEDBACK_QUEUE_KEY, JSON.stringify(remaining));
-}
-
+// Legacy offline drafts have no reliable owner. Never transmit them.
+// Local data deletion still clears the legacy storage key.
 export default function FeedbackScreen() {
+  const { user, accountBusy } = useAuth();
+  const { settings } = useSettings();
+  const palette = getPalette(settings.theme, settings.boardLayout);
+  if (!cloudDb || !user?.uid || user.isAnonymous !== false || user !== cloudAuth?.currentUser || accountBusy) {
+    return (
+      <View style={[styles.center, { backgroundColor: palette.background }]}>
+        <Text style={{ color: palette.text }}>
+          {cloudDb ? 'Sign in to your own Voice account to send feedback.' : 'Sending feedback is unavailable in this build.'}
+        </Text>
+      </View>
+    );
+  }
+  return <FeedbackForm key={user.uid} user={user} />;
+}
+
+function FeedbackForm({ user }) {
+  const sending = useRef(false);
   const { settings, loading: settingsLoading } = useSettings();
   const { isOnline } = useNetwork();
   const [feedback, setFeedback] = useState('');
@@ -55,13 +40,6 @@ export default function FeedbackScreen() {
   const [role, setRole] = useState('user');
   const [submitting, setSubmitting] = useState(false);
   const palette = getPalette(settings.theme, settings.boardLayout);
-
-  // Deliver feedback queued while offline whenever we come back online.
-  useEffect(() => {
-    if (isOnline) {
-      flushFeedbackQueue().catch(() => {});
-    }
-  }, [isOnline]);
 
   if (settingsLoading) {
     return (
@@ -72,60 +50,31 @@ export default function FeedbackScreen() {
   }
 
   const submitFeedback = () => {
-    if (isAccountDeletionPaused()) {
-      Alert.alert('Account Sync Paused', 'Please finish deleting your account, or log out and log back in, before submitting feedback.');
-      return Promise.resolve();
+    if (sending.current) return;
+    if (isAccountDeletionPaused() || cloudAuth?.currentUser !== user) {
+      return Alert.alert('Feedback paused', 'Check your account before sending feedback.');
     }
-    return trackAccountDataOperation(runSubmitFeedback());
-  };
-
-  const runSubmitFeedback = async () => {
+    if (!isOnline) return Alert.alert('Offline', 'Return online and tap Submit to send your feedback.');
+    if (!feedback.trim()) return Alert.alert('Feedback needed', 'Enter your feedback first.');
     const generation = accountDataGeneration();
-    const canContinue = () => !isAccountDeletionPaused() && generation === accountDataGeneration();
-    if (!feedback.trim()) {
-      return Alert.alert('Validation', 'Feedback cannot be empty');
-    }
+    const current = () => !isAccountDeletionPaused() && generation === accountDataGeneration()
+      && cloudAuth?.currentUser === user;
+    sending.current = true;
     setSubmitting(true);
-    const entry = {
-      name,
-      email,
-      role,
-      feedback,
-      timestamp: Date.now(),
-    };
-
-    try {
-      if (isOnline) {
-        await sendEntry(entry);
-        Alert.alert('Thank you!', 'Your feedback has been submitted.');
-        flushFeedbackQueue().catch(() => {});
-      } else {
-        // Queue for later sync
-        const stored = await AsyncStorage.getItem(FEEDBACK_QUEUE_KEY);
-        const queue = stored ? JSON.parse(stored) : [];
-        if (!canContinue()) return;
-        queue.push(entry);
-        await AsyncStorage.setItem(FEEDBACK_QUEUE_KEY, JSON.stringify(queue));
-        Alert.alert('Saved Locally', 'Your feedback will be sent when you reconnect.');
-      }
-      setFeedback('');
-    } catch (e) {
-      // Fallback to local queue on any error
-      if (!canContinue()) return;
+    const send = async () => {
       try {
-        const stored = await AsyncStorage.getItem(FEEDBACK_QUEUE_KEY);
-        const queue = stored ? JSON.parse(stored) : [];
-        if (!canContinue()) return;
-        queue.push(entry);
-        await AsyncStorage.setItem(FEEDBACK_QUEUE_KEY, JSON.stringify(queue));
-        Alert.alert('Saved Locally', 'Your feedback will be sent when you reconnect.');
+        await push(ref(cloudDb, 'feedback/' + user.uid), { name, email, role, feedback, timestamp: Date.now() });
+        if (!current()) return;
         setFeedback('');
+        Alert.alert('Thank you!', 'Your feedback has been submitted.');
       } catch {
-        Alert.alert('Error', 'Failed to submit feedback.');
+        if (current()) Alert.alert('Delivery unconfirmed', 'Check your connection before trying again.');
+      } finally {
+        sending.current = false;
+        setSubmitting(false);
       }
-    } finally {
-      setSubmitting(false);
-    }
+    };
+    return trackAccountDataOperation(send());
   };
 
   return (
@@ -135,11 +84,15 @@ export default function FeedbackScreen() {
     >
       <Text style={[styles.title, { color: palette.text }]}>We value your feedback</Text>
 
+      <Text style={{ color: palette.text, marginBottom: 12 }}>
+        Sending as {user.email || 'your signed-in account'}. Your name and email are optional.
+        Leave out private conversations. Unsent text is lost when you leave this form.
+      </Text>
       {!isOnline && (
         <View style={[styles.offlineNote, { backgroundColor: palette.warning + '20', borderColor: palette.warning }]}>
           <Ionicons name="cloud-offline-outline" size={16} color={palette.warning} />
           <Text style={[styles.offlineText, { color: palette.text }]}>
-            Offline — feedback will be saved and sent later
+            Offline. Reconnect and tap Submit to send.
           </Text>
         </View>
       )}
@@ -148,6 +101,7 @@ export default function FeedbackScreen() {
         style={[styles.input, { color: palette.text, borderColor: palette.inputBorder, backgroundColor: palette.inputBg }]}
         placeholder="Your Name"
         placeholderTextColor={palette.textSecondary}
+        maxLength={100}
         value={name}
         onChangeText={setName}
         accessibilityLabel="Your name"
@@ -158,6 +112,7 @@ export default function FeedbackScreen() {
         placeholder="Your Email"
         keyboardType="email-address"
         placeholderTextColor={palette.textSecondary}
+        maxLength={200}
         value={email}
         onChangeText={setEmail}
         accessibilityLabel="Your email"
@@ -168,6 +123,7 @@ export default function FeedbackScreen() {
         style={[styles.input, { color: palette.text, borderColor: palette.inputBorder, backgroundColor: palette.inputBg }]}
         placeholder="Role (user or caregiver)"
         placeholderTextColor={palette.textSecondary}
+        maxLength={30}
         value={role}
         onChangeText={setRole}
         accessibilityLabel="Your role"
@@ -178,6 +134,7 @@ export default function FeedbackScreen() {
         numberOfLines={5}
         placeholder="Your Feedback"
         placeholderTextColor={palette.textSecondary}
+        maxLength={5000}
         value={feedback}
         onChangeText={setFeedback}
         accessibilityLabel="Your feedback"

@@ -30,7 +30,7 @@ export default function PrivacyNotice({ palette }) {
           {section('Speech and sharing', 'Your speech engine receives the text you ask it to say. Check its settings for offline voices. Board exports can include words and photos. Other people may keep copies you share. Online symbol searches can send words and image requests to ARASAAC.')}
           {isFirebaseAvailable() ? (
             <>
-              {section('Accounts and feedback', 'Google Firebase handles sign-in, account details, synced settings and technical activity. Feedback can include your account ID and contact details and may be sent when you reconnect. Leave private messages out of feedback.')}
+              {section('Accounts and feedback', 'Google Firebase handles sign-in, account details, synced settings and technical activity. When you tap Submit while online, Voice sends your feedback and role with your account ID and any contact details you enter. Earlier unsent feedback stays on this device. Leave private messages out of feedback.')}
               {section('Earlier words', 'You can review saved words from your own account. Words you choose to recover are copied onto this device without photos. Anyone using this installation can see them.')}
             </>
           ) : section('Accounts unavailable', 'This version cannot open an earlier cloud account or delete it in the app. Keep access to your earlier device and any saved boards.')}
