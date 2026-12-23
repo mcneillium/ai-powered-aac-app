@@ -33,7 +33,7 @@ pictures or board files.
 Use personal scenes and portable boards. Keep your draft when dismissing the
 keyboard. Try “I disagree” or “I changed my mind” in Help me explain.
 Review and remove learned words. Switch controls have more room at larger
-text sizes.
+text sizes. Sign in to review earlier words and choose which to add. Photos stay on the original device. Feedback requires an online account and a tap on Submit. Earlier unsent feedback stays on the device.
 
 ## Reviewer instructions
 
@@ -92,7 +92,7 @@ text sizes.
 
 ## Privacy and publisher decisions
 
-The app's configured policy URL returned HTTP 404 on 23 December. The
+The former policy URL returned HTTP 404 on 23 December. The candidate uses an in-app notice. The
 dashboard contains draft static pages at `/privacy.html` and
 `/delete-account.html`. A local production build served both with no
 horizontal overflow at 320, 768 and 1280 pixels. Tab and Enter reached the

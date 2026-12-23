@@ -72,3 +72,14 @@ export function tryAccountAction({ deletion = false } = {}) {
     listeners.forEach(listener => listener());
   };
 }
+
+// Account erasure removes device settings too. Keep the mounted provider
+// in step with storage without resetting preferences on ordinary sign-out.
+const settingsResetListeners = new Set();
+export function observeSettingsErasure(listener) {
+  settingsResetListeners.add(listener);
+  return () => settingsResetListeners.delete(listener);
+}
+export function notifySettingsErased() {
+  settingsResetListeners.forEach(listener => listener());
+}

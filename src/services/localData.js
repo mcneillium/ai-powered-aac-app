@@ -17,6 +17,7 @@ import { DRAFT_KEY } from './sentenceDraft';
 import { SCENES_KEY, clearCommunicationScenes } from './communication-scenes';
 import { clearPrivateExports } from './privateExportCache';
 import { CONVERSATION_KEY, clearConversationWorkspace } from './conversation-workspace';
+import { notifySettingsErased } from './accountDeletionBarrier';
 import { withoutRecovery } from './wordRecovery';
 import { cancelAndDrainPortableImport } from './portable-board-files';
 
@@ -111,6 +112,7 @@ async function clearLocalPersonalData({ includeSettings = false, assertCurrent =
   assertCurrent();
   await AsyncStorage.multiRemove([...keys, ...keys.map((k) => `${k}${CORRUPT_SUFFIX}`)]);
   assertCurrent();
+  if (includeSettings) notifySettingsErased();
   await Promise.all([
     loadFavourites({ reload: true }), loadSentenceHistory({ reload: true }),
     loadCustomVocab({ reload: true }), loadPronunciations({ reload: true }),

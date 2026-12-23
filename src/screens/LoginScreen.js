@@ -11,7 +11,8 @@ import { signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/aut
 import { auth, isFirebaseAvailable } from '../../firebaseConfig';
 import CloudUnavailableNotice from '../components/CloudUnavailableNotice';
 import { logEvent } from '../utils/enhancedLogger';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useIsFocused } from '@react-navigation/native';
+import { useAuth } from '../contexts/AuthContext';
 import { tryAccountAction } from '../services/accountDeletionBarrier';
 import { useSettings } from '../contexts/SettingsContext';
 import { getPalette, brand, radii, spacing } from '../theme';
@@ -32,15 +33,47 @@ function friendlyAuthError(code) {
   }
 }
 
+// Login and Signup share a nested navigator. Only the active form may
+// dismiss the parent modal, even when both forms observe the same sign-in.
+export function useAuthModal(navigation) {
+  const { user } = useAuth();
+  const focused = useIsFocused();
+  const closed = React.useRef(false);
+  const [dismissed, setDismissed] = useState(false);
+  const signedIn = !!((user && !user.isAnonymous) || (auth?.currentUser && !auth.currentUser.isAnonymous));
+  const dismiss = React.useCallback(() => {
+    if (closed.current || !navigation.isFocused()) return;
+    setDismissed(true);
+    const modal = navigation.getParent();
+    if (modal?.canGoBack()) {
+      closed.current = true;
+      modal.goBack();
+    }
+  }, [navigation]);
+  React.useEffect(() => {
+    if (signedIn && focused) dismiss();
+  }, [signedIn, focused, dismiss]);
+
+  // Read Firebase again at submit time. Its observer can lag by a render.
+  const stale = () => {
+    if (!signedIn && (!auth?.currentUser || auth.currentUser.isAnonymous)) return false;
+    dismiss();
+    return true;
+  };
+  return { signedIn: signedIn || dismissed, stale, dismiss };
+}
+
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const navigation = useNavigation();
+  const { signedIn, stale, dismiss } = useAuthModal(navigation);
   const { settings } = useSettings();
   const palette = getPalette(settings.theme, settings.boardLayout);
 
   const handleLogin = async () => {
+    if (stale()) return;
     const trimmedEmail = email.trim().toLowerCase();
     if (!trimmedEmail || !password) {
       Alert.alert('Missing Fields', 'Please enter your email and password.');
@@ -59,12 +92,9 @@ export default function LoginScreen() {
     try {
       if (!isFirebaseAvailable()) throw Object.assign(new Error('unavailable'), { code: 'app/unavailable' });
       await signInWithEmailAndPassword(auth, trimmedEmail, password);
+      dismiss();
       // Do not log the email address — logs sync to Firebase and must not hold PII.
       logEvent('User logged in');
-      // Auth state change triggers context update — navigate back to app
-      if (navigation.canGoBack()) {
-        navigation.goBack();
-      }
     } catch (error) {
       logEvent('Login error', { error: error.code });
       Alert.alert('Login Failed', friendlyAuthError(error.code));
@@ -75,6 +105,7 @@ export default function LoginScreen() {
   };
 
   const handlePasswordReset = async () => {
+    if (stale()) return;
     const trimmedEmail = email.trim().toLowerCase();
     if (!trimmedEmail) {
       Alert.alert('Enter Email', 'Type your email address above, then tap Reset Password.');
@@ -99,6 +130,8 @@ export default function LoginScreen() {
       );
     }
   };
+
+  if (signedIn) return null;
 
   return (
     <KeyboardAvoidingView
@@ -164,7 +197,12 @@ export default function LoginScreen() {
       </TouchableOpacity>
 
       <TouchableOpacity
-        onPress={() => navigation.navigate('Signup')}
+        onPress={() => {
+          if (stale()) return;
+          setEmail('');
+          setPassword('');
+          navigation.navigate('Signup');
+        }}
         style={styles.link}
         accessibilityRole="link"
         accessibilityLabel="Navigate to sign up"
