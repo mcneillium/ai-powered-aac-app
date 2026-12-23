@@ -17,7 +17,7 @@ jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: jest.fn() }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 jest.mock('@expo/vector-icons', () => ({ MaterialIcons: () => null, Ionicons: () => null }));
 jest.mock('../contexts/SettingsContext', () => ({
-  useSettings: () => ({ settings: { theme: 'light' }, loading: false }),
+  useSettings: () => ({ settings: { theme: 'light', cloudSuggestionsEnabled: true }, loading: false }),
 }));
 jest.mock('../services/speechService', () => ({ speak: jest.fn(), buildSpeechOptions: () => ({}) }));
 jest.mock('../services/aiBackend', () => ({ callAIBackend: jest.fn(), ENDPOINTS: {} }));
@@ -60,7 +60,7 @@ test('a long message on the Show screen scrolls instead of being cut off', () =>
   expect(msg.props.adjustsFontSizeToFit).toBeFalsy();
 });
 
-test('camera screen requests no permission on mount and uploads only after image consent without automatic speech', async () => {
+test('camera screen requests no permission on mount and shows a photo locally without encoding, upload or speech', async () => {
   mockRequest.mockClear();
   const picker = require('expo-image-picker');
   const backend = require('../services/aiBackend');
@@ -68,8 +68,6 @@ test('camera screen requests no permission on mount and uploads only after image
   const image = require('../services/imageFile');
   backend.callAIBackend.mockClear(); speech.speak.mockClear();
   picker.launchImageLibraryAsync.mockResolvedValue({ canceled: false, assets: [{ uri: 'file:///synthetic.jpg' }] });
-  image.readImageBase64.mockResolvedValue('synthetic');
-  backend.callAIBackend.mockResolvedValueOnce({ caption: 'Synthetic caption' }).mockResolvedValueOnce({ summary: ['Synthetic description'] });
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   let r;
   await act(async () => { r = TestRenderer.create(<CameraScreen />); });
@@ -77,10 +75,13 @@ test('camera screen requests no permission on mount and uploads only after image
   const gallery = r.root.find((n) => n.props.accessibilityLabel === 'Pick from gallery' && typeof n.props.onPress === 'function');
   await act(async () => gallery.props.onPress());
   expect(backend.callAIBackend).not.toHaveBeenCalled();
-  const choices = alert.mock.calls.at(-1)[2];
-  expect(choices[0].text).toBe('Keep on screen');
-  await act(async () => choices[1].onPress());
-  expect(backend.callAIBackend).toHaveBeenCalledTimes(2);
+  expect(image.readImageBase64).not.toHaveBeenCalled();
+  expect(alert).not.toHaveBeenCalled();
+  expect(JSON.stringify(r.toJSON())).toContain('file:///synthetic.jpg');
+  expect(JSON.stringify(r.toJSON())).not.toMatch(/Describe mode|Read Text mode|Send photo/);
+  const close = r.root.find(n => n.props.accessibilityLabel === 'Close photo' && typeof n.props.onPress === 'function');
+  await act(async () => close.props.onPress());
+  expect(JSON.stringify(r.toJSON())).not.toContain('file:///synthetic.jpg');
   expect(speech.speak).not.toHaveBeenCalled();
   act(() => r.unmount()); alert.mockRestore();
 });

@@ -47,6 +47,7 @@ import PhrasesScreen from './src/screens/PhrasesScreen';
 import MeScreen from './src/screens/MeScreen';
 import CommunicationToolsScreen from './src/screens/CommunicationToolsScreen';
 import PredictionDiagnosticsScreen from './src/screens/PredictionDiagnosticsScreen';
+import RecoverWordsScreen from './src/screens/RecoverWordsScreen';
 import PortableBoardScreen from './src/screens/PortableBoardScreen';
 import ConversationWorkspaceScreen from './src/screens/ConversationWorkspaceScreen';
 import WelcomeSheet from './src/components/studio/WelcomeSheet';
@@ -327,6 +328,7 @@ function RootNavigator() {
       />
       <RootStack.Screen name="CommunicationTools" component={CommunicationToolsScreen} options={{ title: 'Communication tools' }} />
       <RootStack.Screen name="PredictionDiagnostics" component={PredictionDiagnosticsScreen} options={{ title: 'How suggestions learn' }} />
+      <RootStack.Screen name="RecoverWords" component={RecoverWordsScreen} options={{ title: 'Recover words' }} />
       <RootStack.Screen name="PortableBoard" component={PortableBoardScreen} options={{ title: 'Portable board' }} />
       <RootStack.Screen name="ConversationWorkspace" component={ConversationWorkspaceScreen} options={{ title: 'My messages' }} />
       <RootStack.Screen

@@ -21,7 +21,8 @@ test.each([true, false])('privacy details are readable offline with cloud availa
     expect(text).toContain('ARASAAC');
     expect(text).toContain('support@');
     expect(text.includes('Accounts unavailable')).toBe(!available);
-    expect(text.includes('Optional online tools')).toBe(available);
+    expect(text).toContain('Word suggestions run on this device');
+    expect(text).not.toContain('Optional online tools');
     await act(async () => button().onPress());
     expect(JSON.stringify(tree.toJSON())).not.toContain('support@');
     expect(open).not.toHaveBeenCalled();

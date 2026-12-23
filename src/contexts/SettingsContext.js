@@ -25,7 +25,7 @@ const defaultSettings = {
   speechPitch: 1.0,
   speechVoice: null, // null = system default
   aiPersonalisationEnabled: true, // learn from user input to improve suggestions
-  cloudSuggestionsEnabled: false, // off unless chosen: sends sentence context to the AI backend
+  cloudSuggestionsEnabled: false, // retired preference, ignored even if previously enabled
   scanMode: 'auto',   // 'auto' | 'step'
   scanSpeed: 1500,     // ms between auto-scan steps
   // Communication preferences — defaults preserve the original board layout

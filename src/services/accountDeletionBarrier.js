@@ -34,6 +34,41 @@ export async function beginAccountDeletion() {
 }
 
 export function resumeAccountDataSync() {
-  paused = false;
   generation += 1;
+  if (action?.deletion) {
+    resumePending = true;
+    return;
+  }
+  paused = false;
+}
+
+// Hold one identity-changing operation across every asynchronous phase.
+// Unlike a sync pause, this ends even on failure so the owner can retry.
+let action = null;
+let resumePending = false;
+const listeners = new Set();
+export const isAccountBusy = () => !!action;
+export function observeAccountBusy(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+export function deletionFinished() {
+  return action?.deletion ? action.finished : null;
+}
+export function tryAccountAction({ deletion = false } = {}) {
+  if (action) return null;
+  let finish;
+  const lock = { deletion, finished: new Promise(resolve => { finish = resolve; }) };
+  action = lock;
+  listeners.forEach(listener => listener());
+  return () => {
+    if (action !== lock) return;
+    action = null;
+    if (resumePending) {
+      resumePending = false;
+      resumeAccountDataSync();
+    }
+    finish();
+    listeners.forEach(listener => listener());
+  };
 }

@@ -491,7 +491,7 @@ async function samplePlayers(ms, every = 150) {
     resetCameraPerm(P); // revoking a runtime permission kills the app process
     d.forceStop(); d.launch(); await sleep(5000);
     await toBoard(); await goHome();
-    const camBtn = await d.find('Open camera to describe what you see', { timeout: 2000 })
+    const camBtn = await d.find('Open camera to show a photo', { timeout: 2000 })
       || (await d.tap(/^More (actions|options)/, { wait: 800 }), await d.find(/^Open camera/));
     await d.tap(camBtn, { wait: 2500 });
     let nodes = await d.dump('C1-camera-open');

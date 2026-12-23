@@ -12,6 +12,7 @@ import { ref, set } from 'firebase/database';
 import { auth as cloudAuth, db as cloudDb, isFirebaseAvailable } from '../../firebaseConfig';
 import CloudUnavailableNotice from '../components/CloudUnavailableNotice';
 import { useNavigation } from '@react-navigation/native';
+import { tryAccountAction } from '../services/accountDeletionBarrier';
 import { useSettings } from '../contexts/SettingsContext';
 import { getPalette, radii, spacing } from '../theme';
 
@@ -59,6 +60,11 @@ export default function SignupScreen() {
       return;
     }
 
+    const release = tryAccountAction();
+    if (!release) {
+      Alert.alert('Account busy', 'Wait for the current account change to finish.');
+      return;
+    }
     setLoading(true);
     try {
       const auth = cloudAuth;
@@ -86,6 +92,7 @@ export default function SignupScreen() {
     } catch (error) {
       Alert.alert('Registration Failed', friendlyAuthError(error.code));
     } finally {
+      release();
       setLoading(false);
     }
   };

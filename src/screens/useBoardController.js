@@ -38,7 +38,6 @@ import {
   removeFavourite,
   isFavourite,
 } from '../services/favouritesStore';
-import { getAACPhraseSuggestions } from '../services/vertexAISuggestions';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { setQuickPhrasesButtonHidden } from '../components/QuickRepairOverlay';
 import {
@@ -107,7 +106,6 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
   const aiEnabled = settings.personalLearning === true
     && settings.aiPersonalisationEnabled !== false
     && !modelling;
-  const cloudEnabled = settings.cloudSuggestionsEnabled === true;
   const predictionEnabled = settings.predictionEnabled !== false;
   const speakWordsOnTap = settings.speakWordsOnTap !== false;
   const textScale = settings.textScale || 1;
@@ -338,44 +336,16 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
   // On-device prediction (src/services/prediction): synchronous and offline,
   // so the suggestion row updates in the same render pass as the message.
   // Suggestions are only ever added on an explicit tap. They never reorder
-  // the board. The optional online phrase service (off unless the user
-  // turns on Online suggestions) can add phrases afterwards.
+  // the board. Suggestions stay on this device.
   const [predictionTick, setPredictionTick] = useState(0);
   useEffect(() => subscribePrediction(() => setPredictionTick(n => n + 1)), []);
   useEffect(() => { setLearningEnabled(settings.personalLearning === true && !modelling); },
     [settings.personalLearning, modelling]);
   useEffect(() => {
-    let cancelled = false;
-    if (!predictionEnabled) {
-      setSuggestions([]);
-      return undefined;
-    }
-    const local = suggestNext(sentenceWords, {
+    setSuggestions(predictionEnabled ? suggestNext(sentenceWords, {
       context: settings.activeContext, mode: settings.uiMode || undefined, k: 6,
-    });
-    setSuggestions(local);
-
-    // The user's own Online suggestions switch is the consent for this.
-    if (cloudEnabled && !modelling && sentenceWords.length >= 2) {
-      (async () => {
-        try {
-          const recentTexts = getSentenceHistory().slice(0, 3).map(h => h.text);
-          const vertexPhrases = await getAACPhraseSuggestions(sentenceWords, recentTexts);
-          if (!cancelled && vertexPhrases.length > 0) {
-            setSuggestions(prev => {
-              const existing = prev.map(x => x.word);
-              const extra = vertexPhrases.filter(ph => !existing.includes(ph)).map(ph => ({ word: ph, reason: 'online suggestion' }));
-              return [...prev, ...extra].slice(0, 8);
-            });
-          }
-        } catch {
-          // Online suggestions are optional
-        }
-      })();
-    }
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sentenceWords, cloudEnabled, predictionEnabled, settings.activeContext, settings.uiMode, settings.personalLearning, modelling, predictionTick]);
+    }) : []);
+  }, [sentenceWords, predictionEnabled, settings.activeContext, settings.uiMode, settings.personalLearning, modelling, predictionTick]);
 
   const navigateToPage = useCallback((pageId) => {
     setPageHistory(prev => [...prev, currentPageId]);
@@ -646,7 +616,6 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
     isFocused,
     currentPage,
     aiEnabled,
-    cloudEnabled,
     predictionEnabled,
     speakWordsOnTap,
     textScale,

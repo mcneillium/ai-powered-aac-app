@@ -1,6 +1,5 @@
 // src/components/CloudUnavailableNotice.js
-// Shown ONLY on screens whose features need cloud services (accounts, sync,
-// online suggestions) when Firebase is not configured or failed to start.
+// Only account and sync features depend on Firebase availability.
 // Communication screens never show it: they work fully on the device.
 
 import React from 'react';
