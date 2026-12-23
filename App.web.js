@@ -42,5 +42,25 @@ function showDialog(title, message, buttons, options) {
   dialog.showModal();
 }
 
+// React Native Web activates its focus trap at animation end. During
+// entry, an immediate switch/keyboard action can still hit the board.
+// Keep navigation within the modal until the framework takes over.
+function protectModalEntry(event) {
+  if (!['Tab', 'Enter', ' '].includes(event.key) || event.altKey || event.metaKey || event.ctrlKey) return;
+  if (document.querySelector('dialog[open]')) return;
+  const pending = document.querySelector('[aria-modal="true"]:not([role="dialog"])');
+  if (!pending || pending.contains(event.target)) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  pending.querySelector('button:not(:disabled), [tabindex="0"]:not([aria-disabled="true"])')?.focus();
+}
+
+if (typeof document !== 'undefined') {
+  // Preserve animationend, which activates and releases the focus trap.
+  const style = document.createElement('style');
+  style.textContent = 'body > div > div:has(> div > [aria-modal="true"]) { animation-duration: 1ms !important }';
+  document.head.append(style);
+  document.addEventListener('keydown', protectModalEntry, true);
+}
 Alert.alert = showDialog;
 export default App;

@@ -3,6 +3,14 @@ name: Android test APK
 on:
   push:
     branches: [codex/voice-rc]
+    # Browser, documentation and test harness changes do not change the
+    # Android payload. Reuse the exact APK for those checks.
+    paths-ignore:
+      - '**/*.web.js'
+      - 'docs/**'
+      - 'scripts/native-ui/rc-smoke.js'
+      - 'scripts/web-qa/**'
+      - '.github/workflows/android-test-apk.yml'
   workflow_dispatch:
 
 permissions:
@@ -308,6 +316,10 @@ jobs:
           done
           test "$(adb -s "$SERIAL" shell getprop sys.boot_completed | tr -d '\r')" = 1
           adb -s "$SERIAL" shell input keyevent 82
+          if [[ "$RUN" == api-24 ]]; then
+            adb -s "$SERIAL" shell wm size 900x1600
+            adb -s "$SERIAL" shell wm density 400
+          fi
           if [[ "$RUN" == api-35 ]]; then
             adb -s "$SERIAL" shell wm size 1600x2400
             adb -s "$SERIAL" shell wm density 320

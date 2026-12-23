@@ -1,6 +1,6 @@
 // Local-only visual vocabulary matching. Labels and punctuation are never rewritten.
 import { corePages } from './coreVocabulary';
-import { symbolFor } from './symbols';
+import { builtInSymbol, symbolFor } from './symbols';
 
 const EXTRA = {
   toilet: '🚽', bathroom: '🚽', quiet: '🤫', break: '⏸️', question: '❓',
@@ -53,7 +53,7 @@ export function visualMessageTokens(text, buttons = visualVocabulary()) {
     const label = input.slice(matches[i].index, end);
     const button = entry?.button || { label };
     output.push({ prefix: input.slice(cursor, matches[i].index), text: label, button,
-      emoji: symbolFor(button) || EXTRA[normalise(label)] || null });
+      emoji: symbolFor(button) || (Object.prototype.hasOwnProperty.call(EXTRA, normalise(label)) ? builtInSymbol(EXTRA[normalise(label)]) : null) });
     cursor = end;
     i += count;
   }
