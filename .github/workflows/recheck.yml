@@ -16,8 +16,12 @@ jobs:
           - api: 24
             image: default
             ram: 1536
-
-
+          - api: 36
+            image: google_apis
+            ram: 3072
+          - api: 35
+            image: google_apis
+            ram: 4096
     env:
       SERIAL: emulator-5554
       ANDROID_AVD_HOME: /tmp/voice-avd
@@ -30,14 +34,14 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 51320603714
-          name: Voice-Visual-Test-9edbc9290da6a0f52049670604051a6f07e65562
+          run-id: 51325834325
+          name: Voice-Visual-Test-ee08b15b20eb663d0c73a25f5a30626969d85e25
           path: test-apk
       - uses: actions/download-artifact@v4
         if: matrix.api == 35
         with:
           github-token: ${{ github.token }}
-          run-id: 51320603714
+          run-id: 51325834325
           name: upgrade-fixture
       - name: Check candidate and install official emulator image
         run: |
@@ -61,10 +65,10 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-          apk="test-apk/Voice-Visual-Test-9edbc9290da6.apk"
+          apk="test-apk/Voice-Visual-Test-ee08b15b20eb.apk"
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging"
           PKG=$(awk -F"'" '/^package: name=/{print $2}' "$RUNNER_TEMP/badging")
-          [[ "$PKG" =~ ^com\.elpabloawakens\.aipoweredaacapp\.prtest9edbc9290da6r51320603714a[0-9]+$ ]]
+          [[ "$PKG" =~ ^com\.elpabloawakens\.aipoweredaacapp\.prtestee08b15b20ebr51325834325a[0-9]+$ ]]
           export PKG
           mkdir -p "native-ui-evidence/$RUN"
           cp test-apk/SHA256SUMS.txt "native-ui-evidence/$RUN/"
@@ -80,6 +84,10 @@ jobs:
           done
           test "$(adb -s "$SERIAL" shell getprop sys.boot_completed | tr -d '\r')" = 1
           adb -s "$SERIAL" shell input keyevent 82
+          if [[ "$RUN" == api-24 ]]; then
+            adb -s "$SERIAL" shell wm size 900x1600
+            adb -s "$SERIAL" shell wm density 400
+          fi
           if [[ "$RUN" == api-35 ]]; then
             adb -s "$SERIAL" shell wm size 1600x2400
             adb -s "$SERIAL" shell wm density 320
@@ -93,7 +101,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Voice-native-${{ matrix.api }}-9edbc9290da6a0f52049670604051a6f07e65562
+          name: Voice-native-${{ matrix.api }}-ee08b15b20eb663d0c73a25f5a30626969d85e25
           path: native-ui-evidence/
           retention-days: 14
           if-no-files-found: warn

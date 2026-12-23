@@ -50,8 +50,27 @@ async function smoke() {
   await d.sleep(2500);
   if (sh('settings get global airplane_mode_on').trim() !== '1') throw new Error('Airplane mode failed');
   if (sh('settings get global wifi_on').trim() === '1') throw new Error('Wi-Fi still on');
-  const network = sh('dumpsys connectivity');
-  if (/Active default network:\s*\d+/i.test(network)) throw new Error('Default network still active');
+  // New virtual devices may bring up Ethernet during boot. Wait for
+  // ConnectivityService to release the previous default before launching.
+  for (let attempt = 0; ; attempt++) {
+    const network = sh('dumpsys connectivity');
+    const active = network.match(/^\s*Active default network:\s*(\S+)/im)?.[1];
+    if (active && /^(none|null|-1)$/i.test(active)) break;
+    if (!active && RUN === 'api-24' && !/state: CONNECTED/.test(network)) break;
+    if (attempt === 3 && RUN !== 'api-24') {
+      const help = sh('cmd ethernet help 2>&1 || true');
+      const option = help.split('\n').find(line => line.includes('set-ethernet-enabled'));
+      if (option) {
+        const off = option.includes('false') ? 'false' : 'disabled';
+        sh('cmd ethernet set-ethernet-enabled ' + off);
+      }
+    }
+    if (attempt === 20) {
+      const kinds = [...new Set(network.match(/\b(?:ETHERNET|WIFI|CELLULAR|VPN)\b/g))];
+      throw new Error('Default network still active ' + (active || 'unknown') + ' transports ' + kinds.join(','));
+    }
+    await d.sleep(1500);
+  }
   d.check('airplane', true, 'Airplane mode enabled, Wi-Fi off, no active default network detected');
   const start = Date.now();
   d.launch();
@@ -59,6 +78,7 @@ async function smoke() {
   timings.launchToWelcomeMs = Date.now() - start;
   d.screenshot('01-welcome');
   d.check('01-welcome', true, 'Welcome is dismissible');
+  if (RUN === 'api-35') await tap(/^Child\. /);
   await tap('Close Welcome to Voice');
   await requireNode(/^Say I need\./);
   timings.launchToBoardIncludingWelcomeMs = Date.now() - start;
@@ -68,6 +88,13 @@ async function smoke() {
   if (RUN === 'api-35') {
     // The old app is a real checkout of master with the same isolated test
     // identity. Only the fixture version code was reduced for install -r.
+    await requireNode('Child mode. Change mode');
+    const visibleTiles = async () => (await d.dump())
+      .filter(n => n.package === d.PKG && /^Say .+\./.test(n.label) && n.y2 > n.y1)
+      .sort((a, b) => a.y1 - b.y1 || a.x1 - b.x1)
+      .map(n => n.label).slice(0, 6);
+    const previousTiles = await visibleTiles();
+    if (previousTiles.length < 6) throw new Error('Missing original tablet vocabulary');
     await tap(/^Say I need\./);
     await tap('Saved and recent messages');
     await tap('Save this message as a favourite');
@@ -77,6 +104,10 @@ async function smoke() {
     if (!installed.includes('Success')) throw new Error('Upgrade failed');
     d.launch();
     await requireNode('Saved and recent messages', 30000);
+    await capture('upgraded-board', 'Child mode. Change mode');
+    const upgradedTiles = await visibleTiles();
+    if (JSON.stringify(previousTiles) !== JSON.stringify(upgradedTiles)) throw new Error('First six tile labels or order changed');
+    d.check('positions', true, 'Child presentation and first six tile labels in visual order retained');
     await tap('Saved and recent messages');
     await capture('upgraded-favourite', 'Speak favourite: I need');
     await tap('Close Saved');
@@ -150,6 +181,27 @@ async function smoke() {
   await requireNode('Help me explain', 30000);
   timings.restartToBoardMs = Date.now() - restart;
   await capture('11-restart', /^Message is empty/);
+  if (RUN === 'api-35') {
+    await requireNode('Child mode. Change mode');
+    sh('settings put system font_scale 1.0');
+    await d.sleep(4000);
+    await tap('More options');
+    await tap('Describe with the camera');
+    await capture('12-camera', 'Open camera');
+    await tap('Open camera');
+    const deny = await d.find(/^(Don.t allow|Deny)$/i);
+    if (!deny || !deny.package.endsWith('.permissioncontroller')) throw new Error('Missing camera permission prompt');
+    await d.tap(deny);
+    await d.find('Camera permission needed').then(node => {
+      if (!node) throw new Error('Camera denial missing explanation');
+    });
+    d.screenshot('13-camera-denied');
+    await d.tap(/^OK$/i);
+    sh('input keyevent KEYCODE_BACK');
+    await capture('14-back', 'Child mode. Change mode');
+    await tap(/^Say I need\./);
+    await capture('15-after-denial', 'Message: I need');
+  }
 }
 
 smoke().catch(error => {
