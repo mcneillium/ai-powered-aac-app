@@ -86,6 +86,8 @@
     "@tensorflow/tfjs-converter": "4.16.0",
     "@tensorflow/tfjs-backend-cpu": "4.16.0",
     "@tensorflow/tfjs-backend-webgl": "4.16.0",
-    "@tensorflow/tfjs-backend-wasm": "4.16.0"
+    "@tensorflow/tfjs-backend-wasm": "4.16.0",
+    "postcss": "8.5.35",
+    "@grpc/grpc-js": "1.14.7"
   }
 }
