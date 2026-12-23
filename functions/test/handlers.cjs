@@ -100,3 +100,15 @@ test('per-user request cap applies before forwarding', async () => {
   assert.equal((await invoke('imageCaptionProxy')).code, 429);
   assert.equal(calls, 0);
 });
+
+test('revoked identity is refused before any provider request', async t => {
+  process.env.VOICE_VERTEX_MODEL = 'fixture-model';
+  const verify = t.mock.method(getAuth(), 'verifyIdToken', async (_token, checkRevoked) => {
+    if (checkRevoked) throw Object.assign(Error('revoked'), { code: 'auth/id-token-revoked' });
+    return { uid: 'stale-session' };
+  });
+  const res = await invoke('aacPhraseSuggestions');
+  assert.equal(res.code, 401);
+  assert.deepEqual(verify.mock.calls[0].arguments, ['fixture', true]);
+  assert.equal(calls, 0);
+});

@@ -42,7 +42,7 @@ async function requireAuth(req, res) {
     return null;
   }
   try {
-    return await getAuth().verifyIdToken(match[1]);
+    return await getAuth().verifyIdToken(match[1], true);
   } catch {
     res.status(401).json({ error: 'Invalid or expired token' });
     return null;
