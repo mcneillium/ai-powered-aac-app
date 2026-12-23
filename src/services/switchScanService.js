@@ -23,6 +23,14 @@ let scanMode = 'auto'; // 'auto' | 'step'
 let scanSpeed = 1500; // ms between auto-scan steps
 let timer = null;
 
+// The board can refresh behind a modal (e.g. a new situation changes the
+// suggestions). Keep its latest list available, without replacing the
+// overlay's items while the overlay owns the callbacks.
+let boardOwner = null;
+export function ownsBoardScan(owner) {
+  return boardOwner === owner;
+}
+
 let onChangeCallback = null;
 let onSelectCallback = null;
 
@@ -48,6 +56,7 @@ export function setScanItems(items) {
 export function saveScanContext() {
   return {
     items: scanItems,
+    boardOwner,
     onChange: onChangeCallback,
     onSelect: onSelectCallback,
     wasRunning: isRunning,
@@ -55,13 +64,14 @@ export function saveScanContext() {
 }
 
 export function restoreScanContext(ctx, { resume = true } = {}) {
-  if (!ctx) return;
+  if (!ctx || ctx.boardOwner?.detached) return;
   stopScan();
-  scanItems = ctx.items || [];
+  boardOwner = ctx.boardOwner || null;
+  scanItems = boardOwner?.items.current || ctx.items || [];
   onChangeCallback = ctx.onChange || null;
   onSelectCallback = ctx.onSelect || null;
   currentIndex = -1;
-  if (resume && ctx.wasRunning && scanItems.length > 0) {
+  if (resume && ctx.wasRunning && (!boardOwner || boardOwner.enabled) && scanItems.length > 0) {
     startScan();
   }
 }
@@ -84,7 +94,8 @@ export function getScanState() {
   };
 }
 
-export function onScanChange(callback) {
+export function onScanChange(callback, owner = null) {
+  boardOwner = owner;
   onChangeCallback = callback;
 }
 
@@ -175,6 +186,7 @@ export function handleScanKeyEvent(event) {
 export function cleanup() {
   stopScan();
   scanItems = [];
+  boardOwner = null;
   onChangeCallback = null;
   onSelectCallback = null;
 }

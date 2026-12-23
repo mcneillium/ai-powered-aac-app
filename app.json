@@ -16,7 +16,8 @@
       ],
       "expo-asset",
       "./plugins/withFontScaleConfigChange",
-      "./plugins/withReleaseSigningGuard"
+      "./plugins/withReleaseSigningGuard",
+      "./plugins/withOptionalCamera"
     ],
     "assetBundlePatterns": [
       "assets/**/*"
@@ -36,6 +37,7 @@
       "bundleIdentifier": "com.elpabloawakens.aipoweredaacapp"
     },
     "android": {
+      "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundImage": "./assets/adaptive-icon-background.png",

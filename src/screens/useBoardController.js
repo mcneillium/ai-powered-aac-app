@@ -24,7 +24,6 @@ import { t } from '../i18n/strings';
 import {
   recordWordSelection,
   recordSentenceSpoken,
-  recordFailedSearch,
 } from '../services/aiProfileStore';
 import {
   loadSentenceHistory,
@@ -43,7 +42,7 @@ import { getAACPhraseSuggestions } from '../services/vertexAISuggestions';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { setQuickPhrasesButtonHidden } from '../components/QuickRepairOverlay';
 import {
-  setScanItems, setScanMode, setScanSpeed, getScanState,
+  ownsBoardScan, setScanItems, setScanMode, setScanSpeed, getScanState,
   onScanChange, onScanSelect, startScan, stopScan,
   cleanup as cleanupScan, handleScanKeyEvent,
 } from '../services/switchScanService';
@@ -193,6 +192,13 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
   // Scan order: vocab grid first (main communication), then suggestions, then actions last.
   // This puts the most-used items at the start of the scan cycle.
   const scanItemList = useRef([]);
+  const scanOwner = useRef({ items: scanItemList, enabled: false });
+  scanOwner.current.enabled = isFocused && scanActive;
+  useEffect(() => {
+    if (isFocused || !scanActive) return;
+    stopScan();
+    setScanActive(false);
+  }, [isFocused, scanActive]);
   const extraActionsRef = useRef(extraActions);
   extraActionsRef.current = extraActions;
   const extraActionKey = extraActions.map(a => a.id).join(',');
@@ -223,17 +229,20 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
       ...extraActionsRef.current.map(a => ({ type: 'action', id: a.id, label: a.label })),
     ];
     scanItemList.current = [...vocabItems, ...suggItems, ...actionItems];
-    if (scanActive) {
+    if (scanActive && isFocused && ownsBoardScan(scanOwner.current)) {
       setScanItems(scanItemList.current);
+      if (getScanState().currentIndex < 0) startScan();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentPage, suggestions, scanActive, extraActionKey]);
+  }, [currentPage, suggestions, scanActive, extraActionKey, isFocused]);
 
   // Register scan callbacks once — use refs to avoid stale closures
   useEffect(() => {
+    const owner = scanOwner.current;
+    owner.detached = false;
     onScanChange(({ currentIndex, isRunning }) => {
       setScanFocusIndex(isRunning ? currentIndex : -1);
-    });
+    }, owner);
     onScanSelect(({ item }) => {
       if (!item) return;
       if (item.type === 'action') {
@@ -248,12 +257,13 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
         suggestionPressRef.current?.(item.word);
       }
     });
-    return () => { cleanupScan(); };
+    return () => { owner.detached = true; cleanupScan(); };
   }, []);
 
   useEffect(() => {
     if (!isFocused || !scanActive || typeof document === 'undefined') return undefined;
     const onKeyDown = event => {
+      if (document.querySelector('dialog[open]')) return;
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
           event.isComposing || event.target?.isContentEditable ||
           /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName)) return;
@@ -279,6 +289,7 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
 
   const toggleScan = useCallback(() => {
     if (scanActive) {
+      scanOwner.current.enabled = false;
       stopScan();
       setScanActive(false);
     } else {
@@ -293,7 +304,7 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
   const changeScanMode = useCallback((newMode) => {
     setScanMode(newMode);
     updateSettings({ scanMode: newMode });
-    if (scanActive) {
+    if (scanActive && ownsBoardScan(scanOwner.current)) {
       stopScan();
       setScanItems(scanItemList.current);
       startScan();
@@ -305,7 +316,7 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
     const newSpeed = Math.max(500, Math.min(5000, state.scanSpeed + delta));
     setScanSpeed(newSpeed);
     updateSettings({ scanSpeed: newSpeed });
-    if (scanActive) {
+    if (scanActive && ownsBoardScan(scanOwner.current)) {
       stopScan();
       setScanItems(scanItemList.current);
       startScan();
@@ -583,10 +594,8 @@ export function useBoardController({ modelling = false, extraActions = [] } = {}
     else if (pageId !== currentPageId) navigateToPage(pageId);
   }, [goHome, navigateToPage, currentPageId]);
 
-  const handleFinderNoResults = useCallback((term) => {
-    // Helps caregivers spot missing vocabulary (stays on-device).
-    if (aiEnabled) recordFailedSearch(term).catch(() => {});
-  }, [aiEnabled]);
+  // A search is not a message. Do not persist failed terms.
+  const handleFinderNoResults = undefined;
 
   const numColumns = settings.gridSize || 4;
   const currentSentenceText = sentenceWords.join(' ').trim();

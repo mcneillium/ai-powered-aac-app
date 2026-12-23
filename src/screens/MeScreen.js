@@ -3,7 +3,7 @@
 // Everything here is optional; communication never depends on an account.
 
 import React from 'react';
-import { ScrollView, Text, View, StyleSheet, Alert } from 'react-native';
+import { Platform, ScrollView, Text, View, StyleSheet, Alert } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../contexts/AuthContext';
 import { isFirebaseAvailable } from '../../firebaseConfig';
@@ -24,7 +24,7 @@ export default function MeScreen() {
   const confirmDeleteLocal = () => {
     Alert.alert(
       'Delete my words and messages?',
-      'Removes from this phone: spoken history, favourites, your own words and their photos, photo scenes, saved message drafts, temporary exports, pronunciations and everything Voice has learned. Your settings stay. Earlier cloud copies are unaffected. Export any words you want to keep first.',
+      'Removes from this device: spoken history, favourites, your own words and their photos, photo scenes, saved message drafts, temporary exports, pronunciations and everything Voice has learned. Your settings stay. Earlier cloud copies are unaffected. Export any words you want to keep first.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -33,7 +33,7 @@ export default function MeScreen() {
           onPress: async () => {
             try {
               await deleteLocalPersonalData();
-              Alert.alert('Deleted', account ? 'Your messages and learning were removed from this phone. Existing cloud copies are unaffected.' : 'Your words and messages were removed from this phone.');
+              Alert.alert('Deleted', account ? 'Your messages and learning were removed from this device. Existing cloud copies are unaffected.' : 'Your words and messages were removed from this device.');
             } catch {
               Alert.alert('Deletion incomplete', 'Some personal data could not be removed. Please try again.');
             }
@@ -49,11 +49,11 @@ export default function MeScreen() {
         <Text style={[type.title, { color: c.ink }]}>{account ? (account.email || 'Signed in') : 'Using Voice without an account'}</Text>
         <Text style={[type.body, { color: c.inkSoft, marginTop: 4, marginBottom: space.sm }]}>
           {account
-            ? 'Presentation settings can sync. Personal words stay on this device and are shared by people using this installation. Learning and online-suggestion choices apply only on this device. Photos and learning stay on this phone, apart from the phone\'s own backup if it is turned on.'
-            : 'Everything works on this phone. An account is only needed to sync between devices.'}
+            ? 'Presentation settings can sync. Personal words stay on this device and are shared by people using this installation. Learning and online-suggestion choices apply only on this device. Board exports can include photos. Device transfers may copy local data.'
+            : 'Your words are stored here. Other people using this device may see them.'}
         </Text>
         {!cloud ? (
-          <Notice icon="cloud-offline-outline">Accounts and sync are not available in this version. Everything else works.</Notice>
+          <Notice icon="cloud-offline-outline">Accounts and sync are unavailable. Use the board without signing in.</Notice>
         ) : account ? (
           <>
             <ListRow icon="log-out-outline" text="Sign out" onPress={logOut} />
@@ -64,10 +64,13 @@ export default function MeScreen() {
         )}
       </Card>
 
+      <Notice icon="save-outline">{Platform.OS === 'web'
+        ? 'This browser stores your words locally. Export them before clearing site data or switching browsers.'
+        : 'Export your board and scenes before changing phones. Android cloud backup is off for this version. Device transfers may still copy data.'}</Notice>
       <Card title="Communication tools">
         <ListRow icon="images-outline" text="My scenes and communication tools" meta="Pictures, repair phrases and portable cards" onPress={() => navigation.navigate('CommunicationTools')} />
         <ListRow icon="chatbubbles-outline" text="My messages" meta="Save a thought, try word forms and return to it" onPress={() => navigation.navigate('ConversationWorkspace')} />
-        <ListRow icon="print-outline" text="Export or print my board" meta="Portable words, photos and a paper backup" onPress={() => navigation.navigate('PortableBoard')} />
+        <ListRow icon="print-outline" text={Platform.OS === 'web' ? 'Import or export words' : 'Export or print my board'} meta={Platform.OS === 'web' ? 'Local vocabulary file' : 'Portable words, photos and a paper backup'} onPress={() => navigation.navigate('PortableBoard')} />
         <ListRow icon="sparkles-outline" text="How suggestions learn" meta="See your learning status and try a private demo" onPress={() => navigation.navigate('PredictionDiagnostics')} />
       </Card>
 

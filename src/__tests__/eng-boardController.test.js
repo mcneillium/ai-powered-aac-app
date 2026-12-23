@@ -184,3 +184,54 @@ test('Repeat preserves the draft, Undo and history, a rapid second activation st
   expect(b.get().history).toEqual(entries);
   act(() => b.r.unmount());
 });
+
+test('step scanning stays in a sheet during context changes and honours Stop on close', async () => {
+  const scan = require('../services/switchScanService');
+  const { useOverlayScan } = require('../hooks/useOverlayScan');
+  const { settings } = require('../contexts/SettingsContext').useSettings();
+  const close = jest.fn();
+  let board, focus, renderer;
+  function Overlay({ active }) {
+    focus = useOverlayScan(active, [
+      { id: 'context', onSelect: () => {} },
+      { id: 'phrase-' + settings.activeContext, onSelect: () => {} },
+      { id: 'close', onSelect: close },
+    ]);
+    return null;
+  }
+  function Root({ active }) {
+    board = useBoardController();
+    return <Overlay active={active} />;
+  }
+  try {
+    settings.scanMode = 'step';
+    settings.activeContext = 'home';
+    await act(async () => { renderer = TestRenderer.create(<Root active={false} />); });
+    await act(async () => board.toggleScan());
+    await act(async () => renderer.update(<Root active />));
+    expect(focus).toBe('context');
+    settings.activeContext = 'school';
+    await act(async () => renderer.update(<Root active />));
+    expect(scan.getScanState().itemCount).toBe(3);
+    await act(async () => scan.advanceScan());
+    expect(focus).toBe('phrase-school');
+    await act(async () => { scan.advanceScan(); scan.selectCurrent(); });
+    expect(close).toHaveBeenCalledTimes(1);
+    await act(async () => renderer.update(<Root active={false} />));
+    expect(scan.getScanState().isRunning).toBe(true);
+    expect(scan.saveScanContext().items).toBe(board.scanItemList.current);
+    await act(async () => renderer.update(<Root active />));
+    await act(async () => { board.toggleScan(); renderer.update(<Root active={false} />); });
+    expect(board.scanActive).toBe(false);
+    expect(scan.getScanState().isRunning).toBe(false);
+    await act(async () => board.toggleScan());
+    mockFocused = false;
+    await act(async () => renderer.update(<Root active={false} />));
+    expect(scan.getScanState().isRunning).toBe(false);
+    expect(board.scanActive).toBe(false);
+  } finally {
+    delete settings.scanMode;
+    delete settings.activeContext;
+    act(() => renderer.unmount());
+  }
+});

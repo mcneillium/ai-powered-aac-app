@@ -7,7 +7,7 @@ import { suggestNext } from '../services/suggestionEngine';
 import { updateLastActivity } from '../utils/syncStatus';
 import { useSettings } from '../contexts/SettingsContext';
 import { getPalette, spacing, radii } from '../theme';
-import { recordSentenceSpoken, recordFailedSearch } from '../services/aiProfileStore';
+import { recordSentenceSpoken } from '../services/aiProfileStore';
 import { addSentenceToHistory } from '../services/sentenceHistoryStore';
 import { corePages } from '../data/coreVocabulary';
 
@@ -58,13 +58,11 @@ export default function EasySentenceBuilderScreen() {
         setOfflineMode(true);
         if (onlineQuery.search) setSearchResults([]);
         else setCategoryPictures([]);
-        if (onlineQuery.search && aiEnabled) recordFailedSearch(onlineQuery.term).catch(() => {});
       } finally {
         if (!cancelled) setLoadingPictures(false);
       }
     })();
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onlineQuery]);
 
   const requestPictures = () => {

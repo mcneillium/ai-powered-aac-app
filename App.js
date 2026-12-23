@@ -140,7 +140,7 @@ function StudioApp() {
             {route.name}
           </Text>
         ),
-        tabBarStyle: { backgroundColor: c.card, borderTopColor: c.line, height: bar.height, paddingBottom: bar.paddingBottom },
+        tabBarStyle: { backgroundColor: c.card, borderTopColor: c.line, height: Platform.OS === 'web' ? Math.max(60, bar.height) : bar.height, paddingBottom: bar.paddingBottom },
         tabBarIcon: ({ color, size }) => (
           <Ionicons name={STUDIO_TAB_ICONS[route.name] || 'ellipse-outline'} size={size} color={color} />
         ),

@@ -53,12 +53,15 @@ export default function StudioBoardScreen() {
   const [sheet, setSheet] = useState(null); // 'explain' | 'phrases' | 'saved' | 'show' | 'mode' | 'more'
   // Tool row is part of the in-app scanning cycle (after Undo).
   const openRef = useRef(null);
+  const navigationActions = useRef({});
   const extraActions = useMemo(() => [
     { id: 'tool-explain', label: 'Help me explain', onSelect: () => openRef.current?.('explain') },
     { id: 'tool-phrases', label: 'Phrases', onSelect: () => openRef.current?.('phrases') },
     { id: 'tool-saved', label: 'Saved', onSelect: () => openRef.current?.('saved') },
     { id: 'tool-show', label: 'Show', onSelect: () => openRef.current?.('show') },
     { id: 'tool-type', label: 'Type', onSelect: () => openRef.current?.('type') },
+    { id: 'tool-home', label: 'Home', onSelect: () => navigationActions.current.goHome() },
+    { id: 'tool-exit', label: 'Stop scanning', onSelect: () => navigationActions.current.toggleScan() },
   ], []);
   const b = useBoardController({ modelling, extraActions });
   const {
@@ -71,6 +74,7 @@ export default function StudioBoardScreen() {
     handleFinderAdd, handleFinderShowPage, handleFinderNoResults, isCurrentFavourite,
     voicePreset, setVoicePreset, updateSettings,
   } = b;
+  navigationActions.current = { goHome, toggleScan };
   const p = usePaper();
   const { c, r, mode, scale } = p;
   const insets = useSafeAreaInsets();
@@ -315,13 +319,13 @@ export default function StudioBoardScreen() {
   const isHome = currentPageId === 'home';
   const pageRow = (
     <View style={styles.pageRow}>
-      <ActionButton icon="home-outline" a11yLabel={t('goHome')} onPress={goHome} disabled={isHome} size={touch.min} />
+      <ActionButton icon="home-outline" a11yLabel={t('goHome')} onPress={goHome} focused={isScanFocused('action', 'tool-home')} disabled={isHome} size={touch.min} />
       <ActionButton icon="arrow-back" a11yLabel={t('goBack')} onPress={goBack} disabled={pageHistory.length === 0} size={touch.min} />
       <Text style={[type.heading, { color: c.ink, marginLeft: space.sm, flex: 1 }]} numberOfLines={1} accessibilityRole="header">
         {currentPage.label}
       </Text>
       {scanActive && (
-        <ActionButton icon="stop-circle-outline" a11yLabel={t('stopScanning')} onPress={toggleScan} size={touch.min} />
+        <ActionButton icon="stop-circle-outline" a11yLabel={t('stopScanning')} onPress={toggleScan} focused={isScanFocused('action', 'tool-exit')} size={touch.min} />
       )}
     </View>
   );
