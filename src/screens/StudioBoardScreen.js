@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBoardController } from './useBoardController';
 import { usePaper } from '../design/usePaper';
 import { Tile, ActionButton, Sheet, tileCategory } from '../design/components';
+import { compactSpeechRow } from '../design/fitLabel';
 import { space, type, touch } from '../design/tokens';
 import { symbolSourceFor, subscribeSymbols, loadSymbolState } from '../services/symbolStore';
 import { symbolFor } from '../data/symbols';
@@ -83,7 +84,8 @@ export default function StudioBoardScreen() {
   const paneWidth = wide ? Math.min(420, Math.max(320, width * 0.4)) : 0;
   // Narrow phones: smaller secondary controls so "Speak" is never truncated.
   const narrow = (paneWidth || width) < 360;
-  const ctl = narrow ? touch.min : touch.action;
+  const compactSpeech = compactSpeechRow(paneWidth || width, fontScale);
+  const ctl = compactSpeech ? touch.min : touch.action;
 
   // Speak becomes Stop only while the whole message is being spoken (not
   // while a single tapped word is said), so a quick tap on Speak after a
@@ -243,7 +245,7 @@ export default function StudioBoardScreen() {
       <View style={styles.controls}>
         {/* One control: its label changes, its position and focus do not. */}
         <ActionButton
-          icon={narrow ? null : speaking ? 'stop' : 'volume-high'}
+          icon={compactSpeech ? null : speaking ? 'stop' : 'volume-high'}
           label={speaking ? 'Stop' : 'Speak'}
           variant="signal" flex={1} size={ctl}
           onPress={speakOrStop}

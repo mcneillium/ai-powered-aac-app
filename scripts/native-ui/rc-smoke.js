@@ -50,8 +50,27 @@ async function smoke() {
   await d.sleep(2500);
   if (sh('settings get global airplane_mode_on').trim() !== '1') throw new Error('Airplane mode failed');
   if (sh('settings get global wifi_on').trim() === '1') throw new Error('Wi-Fi still on');
-  const network = sh('dumpsys connectivity');
-  if (/Active default network:\s*\d+/i.test(network)) throw new Error('Default network still active');
+  // New virtual devices may bring up Ethernet during boot. Wait for
+  // ConnectivityService to release the previous default before launching.
+  for (let attempt = 0; ; attempt++) {
+    const network = sh('dumpsys connectivity');
+    const active = network.match(/^\s*Active default network:\s*(\S+)/im)?.[1];
+    if (active && /^(none|null|-1)$/i.test(active)) break;
+    if (!active && RUN === 'api-24' && !/state: CONNECTED/.test(network)) break;
+    if (attempt === 3 && RUN !== 'api-24') {
+      const help = sh('cmd ethernet help 2>&1 || true');
+      const option = help.split('\n').find(line => line.includes('set-ethernet-enabled'));
+      if (option) {
+        const off = option.includes('false') ? 'false' : 'disabled';
+        sh('cmd ethernet set-ethernet-enabled ' + off);
+      }
+    }
+    if (attempt === 20) {
+      const kinds = [...new Set(network.match(/\b(?:ETHERNET|WIFI|CELLULAR|VPN)\b/g))];
+      throw new Error('Default network still active ' + (active || 'unknown') + ' transports ' + kinds.join(','));
+    }
+    await d.sleep(1500);
+  }
   d.check('airplane', true, 'Airplane mode enabled, Wi-Fi off, no active default network detected');
   const start = Date.now();
   d.launch();
